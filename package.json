@@ -42,7 +42,8 @@
     "start": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "prepare": "npm run build",
-    "prepublishOnly": "npm run build && npm run typecheck"
+    "prepublishOnly": "npm run build && npm run typecheck",
+    "gif": "npm run build && node scripts/readme-gif/record.mjs scripts/readme-gif/acme.json docs/demo.gif"
   },
   "devDependencies": {
     "@fontsource/fredoka": "^5.3.0",
@@ -58,8 +59,10 @@
     "@vitejs/plugin-react": "4.4.1",
     "esbuild": "0.25.4",
     "fast-glob": "3.3.3",
+    "gifenc": "^1.0.3",
     "motion": "12.9.2",
     "playwright-core": "^1.64.0",
+    "pngjs": "^7.0.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "smol-toml": "1.3.4",

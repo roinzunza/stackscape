@@ -4,7 +4,7 @@ See how your system fits together, drawn from your repo.
 
 stackscape reads your code and config, works out what runs where and what talks to what, and opens an interactive map in your browser. Every connection links to the file and line it came from. No account, no setup, and nothing leaves your machine.
 
-![An example map: apps, an edge domain, two backends sharing a database, and third-party services](docs/example.png)
+![stackscape running in a terminal, then the map it opens: searching for a component, the file and line behind each connection, dark mode and 2D](docs/demo.gif)
 
 ## Quick start
 

@@ -18,6 +18,8 @@ npx tsx scripts/synth.ts 3000 big.json && npm start -- render big.json
 node scripts/shoot.mjs "http://localhost:5199" out.png --measure 3000   # screenshot plus frame time
 ```
 
+To re-record the README GIF (`docs/demo.gif`) after changing the viewer, run `npm run gif`. It plays `scripts/readme-gif/promo.tsx` (React and Motion) around the real map of a sample graph and encodes the result.
+
 ## Layout
 
 ```
