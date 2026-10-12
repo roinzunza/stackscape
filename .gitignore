@@ -1,0 +1,33 @@
+# dependencies and build output (dist/ is rebuilt by `npm run build`, and before `npm publish`)
+node_modules/
+dist/
+*.tgz
+*.tsbuildinfo
+.vite/
+
+# maps and graphs you make locally: they can describe private repos
+.stackscape/
+stackscape*.html
+architecture*.html
+graph*.json
+*.graph.json
+big.json
+synth*.json
+
+# local design references and screenshots (the README's example images live in docs/)
+design/
+
+# test and tool output
+coverage/
+playwright-report/
+test-results/
+*.log
+
+# secrets and OS noise (example env files in fixtures are kept)
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# local Claude Code state
+.claude/

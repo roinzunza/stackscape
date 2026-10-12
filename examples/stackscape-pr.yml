@@ -1,0 +1,23 @@
+# .github/workflows/stackscape.yml: comment architecture changes on every PR and attach the 3D map.
+name: architecture
+on: pull_request
+permissions: { contents: read, pull-requests: write }
+jobs:
+  stackscape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Scan base and head
+        run: |
+          git worktree add /tmp/base ${{ github.event.pull_request.base.sha }}
+          npx -y stackscape /tmp/base --json base.json --no-open -q -o /tmp/base.html
+          npx -y stackscape . --json head.json --no-open -o architecture.html --ref ${{ github.head_ref }}
+          npx -y stackscape diff base.json head.json > diff.md
+      - uses: actions/upload-artifact@v4
+        with: { name: architecture-map, path: architecture.html }
+      - name: Comment
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file diff.md --edit-last || gh pr comment ${{ github.event.pull_request.number }} --body-file diff.md
+        env: { GH_TOKEN: '${{ github.token }}' }
