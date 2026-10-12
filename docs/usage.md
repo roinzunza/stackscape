@@ -12,7 +12,7 @@
 
 Options: `-o, --out <file>`, `--json <file>`, `--no-open`, `--name <title>`, `--repo-url <url>` and `--ref <branch>` (read from git automatically, so evidence links open on GitHub), `--ai`, `-q, --quiet`, `--help`, `--version`.
 
-Without installing, use `npx github:roinzunza/stackscape` in place of `stackscape`. To update an install, run `npm install -g github:roinzunza/stackscape` again. To remove it, run `npm uninstall -g stackscape`.
+Without installing, use `npx stackscape` in place of `stackscape`. To update an install, run `npm install -g stackscape` again. To remove it, run `npm uninstall -g stackscape`.
 
 ## Reading the map
 

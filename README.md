@@ -11,15 +11,13 @@ stackscape reads your code and config, works out what runs where and what talks 
 You need [Node.js](https://nodejs.org) 20 or newer and git. Inside the repo you want to map, run:
 
 ```bash
-npx github:roinzunza/stackscape
+npx stackscape
 ```
-
-The first run takes about a minute to download and build. After that it starts in seconds.
 
 To install it as a command:
 
 ```bash
-npm install -g github:roinzunza/stackscape
+npm install -g stackscape
 
 stackscape                        # map this folder
 stackscape ~/code/my-app          # map another folder
