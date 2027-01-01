@@ -49,9 +49,24 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: coverage }
-      - uses: codecov/codecov-action@v5
+      - name: Verify and summarize line coverage
+        run: |
+          awk -F: '
+            /^LF:/ { total += $2 }
+            /^LH:/ { hit += $2 }
+            END {
+              if (total <= 0 || hit <= 0 || hit > total) exit 1
+              printf "Line coverage: %.2f%% (%d/%d)\n", 100 * hit / total, hit, total
+            }
+          ' lcov.info >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage to Codecov
+        id: codecov
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
+        continue-on-error: true
         with:
           use_oidc: true
           files: ./lcov.info
           disable_search: true
           fail_ci_if_error: true
+      - if: steps.codecov.outcome == 'failure'
+        run: echo "::warning::Codecov upload failed. See the coverage job summary and download the coverage artifact from this run."
