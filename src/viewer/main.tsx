@@ -2,7 +2,7 @@
 import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { motion } from 'motion/react';
-import type { ArchGraph } from '../shared/graph.ts';
+import { isGraph, type ArchGraph } from '../shared/graph.ts';
 import { buildView, defaultCollapsed } from './model/view.ts';
 import { Scene } from './scene/scene.tsx';
 import { ui, useUI } from './state/store.ts';
@@ -78,8 +78,6 @@ function DropZone({ onLoad }: { onLoad: (g: ArchGraph) => void }) {
     </motion.div>
   </div>;
 }
-
-const isGraph = (g: any): g is ArchGraph => g?.schema === 'stackscape/1' || g?.schema === 'archviz/1';
 
 function Root() {
   const [graph, setGraph] = useState<ArchGraph | null>(() => {

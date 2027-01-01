@@ -13,16 +13,16 @@ const SECRETISH = /(secret|password|passwd|token|api[_-]?key|private[_-]?key|cre
 /** Never let a credential value end up in the map. */
 export function redact(line: string): string {
   let s = line.trim();
-  if (s.length > 160) s = s.slice(0, 157) + '…';
+  // Mask before clipping so a long URL cannot expose a partial credential.
+  s = s.replace(/(\bBearer\s+)[^\s"',}]+/gi, '$1•••');
+  s = s.replace(/(\w+:\/\/)[^/\s@]+@/g, '$1•••@');
   // KEY=value / key: value / "key": "value" where the key looks secret
   s = s.replace(/(["']?[A-Za-z0-9_.-]*(?:secret|password|passwd|token|api[_-]?key|private[_-]?key|credential)[A-Za-z0-9_.-]*["']?\s*[:=]\s*)(["']?)([^"'\s,}]+)/gi,
     (_m, k, q) => `${k}${q}•••`);
-  // credentials embedded in URLs
-  s = s.replace(/(\w+:\/\/)([^:/@\s]+):([^@/\s]+)@/g, '$1$2:•••@');
   // long opaque strings (keys, JWTs)
   s = s.replace(/\b(sk|pk|rk|whsec|appl|goog|ghp|xox[abp])_[A-Za-z0-9_]{8,}\b/g, '$1_•••');
   s = s.replace(/\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '•••');
-  return s;
+  return s.length > 160 ? s.slice(0, 157) + '…' : s;
 }
 export const isSecretKey = (k: string) => SECRETISH.test(k);
 

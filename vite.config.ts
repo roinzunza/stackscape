@@ -1,7 +1,8 @@
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-import { existsSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { notices } from './scripts/notices.mjs';
+import { appendFileSync, existsSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 
@@ -45,13 +46,25 @@ function devGraph(): Plugin {
 }
 
 // Production: one self-contained dist/viewer.html that the CLI fills with graph data.
+let licenses = '';
 export default defineConfig({
   root: 'src/viewer',
-  plugins: [react(), viteSingleFile(), devGraph(), {
+  plugins: [react(), {
+    name: 'viewer-notices',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      licenses = notices(Object.values(bundle).flatMap(o => o.type === 'chunk' ? Object.keys(o.modules) : []));
+    },
+  }, viteSingleFile(), devGraph(), {
     name: 'rename-template',
     apply: 'build',
-    closeBundle() { if (existsSync(resolve('dist/index.html'))) renameSync(resolve('dist/index.html'), resolve('dist/viewer.html')); },
+    closeBundle() {
+      if (!existsSync(resolve('dist/index.html'))) return;
+      const file = resolve('dist/viewer.html');
+      renameSync(resolve('dist/index.html'), file);
+      appendFileSync(file, `\n<!--\n${licenses.replaceAll('-->', '-- >')}\n-->\n`);
+    },
   }],
   build: { outDir: resolve('dist'), emptyOutDir: false, target: 'es2022', chunkSizeWarningLimit: 4000, reportCompressedSize: false },
-  server: { port: 5199, open: true },
+  server: { host: '127.0.0.1', cors: false, port: 5199, open: true },
 });

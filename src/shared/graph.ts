@@ -74,3 +74,24 @@ export const KIND_LABEL: Record<NodeKind, string> = {
   database: 'Database', cache: 'Cache', queue: 'Queue', storage: 'Storage', external: 'Third-party',
   pipeline: 'CI/CD', cluster: 'Group',
 };
+
+/** Check saved graphs before rendering, including the original archviz format. */
+export function isGraph(g: any): g is ArchGraph {
+  const evidence = (e: any) => typeof e?.file === 'string' && typeof e.extractor === 'string';
+  const item = (x: any) => typeof x?.id === 'string' && Array.isArray(x.evidence) && x.evidence.every(evidence);
+  return (g?.schema === 'stackscape/1' || g?.schema === 'archviz/1') &&
+    typeof g.repo?.name === 'string' && typeof g.stats?.files === 'number' && typeof g.stats.ms === 'number' &&
+    Array.isArray(g.groups) && g.groups.every((x: any) => typeof x?.id === 'string' && typeof x.label === 'string') &&
+    Array.isArray(g.nodes) && g.nodes.every((n: any) => item(n) && typeof n.label === 'string' && Object.hasOwn(KIND_LABEL, n.kind)) &&
+    Array.isArray(g.edges) && g.edges.every((e: any) => item(e) && typeof e.from === 'string' && typeof e.to === 'string' &&
+      ['sync', 'async', 'data', 'deploy'].includes(e.kind));
+}
+
+/** Evidence links must not embed credentials, query tokens or executable URLs. */
+export function repositoryUrl(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return;
+    return url.href.replace(/\/$/, '');
+  } catch { return undefined; }
+}

@@ -1,23 +1,29 @@
-# .github/workflows/stackscape.yml: comment architecture changes on every PR and attach the 3D map.
+# Copy to .github/workflows/stackscape.yml after reviewing artifact access.
 name: architecture
 on: pull_request
-permissions: { contents: read, pull-requests: write }
+permissions: { contents: read }
 jobs:
   stackscape:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
+        with: { fetch-depth: 0, persist-credentials: false }
       - uses: actions/setup-node@v4
-        with: { node-version: 22 }
-      - name: Scan base and head
+        with: { node-version: 24 }
+      - name: Compare the base with the proposed merge
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        working-directory: ${{ runner.temp }}
         run: |
-          git worktree add /tmp/base ${{ github.event.pull_request.base.sha }}
-          npx -y stackscape /tmp/base --json base.json --no-open -q -o /tmp/base.html
-          npx -y stackscape . --json head.json --no-open -o architecture.html --ref ${{ github.head_ref }}
-          npx -y stackscape diff base.json head.json > diff.md
+          git -C "$GITHUB_WORKSPACE" worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          npm install --ignore-scripts --no-save stackscape@0.1.0
+          node_modules/.bin/stackscape base --json base.json --no-open -q -o base.html
+          node_modules/.bin/stackscape "$GITHUB_WORKSPACE" --json head.json --no-open -q -o architecture.html
+          node_modules/.bin/stackscape diff base.json head.json > diff.md
       - uses: actions/upload-artifact@v4
-        with: { name: architecture-map, path: architecture.html }
-      - name: Comment
-        run: gh pr comment ${{ github.event.pull_request.number }} --body-file diff.md --edit-last || gh pr comment ${{ github.event.pull_request.number }} --body-file diff.md
-        env: { GH_TOKEN: '${{ github.token }}' }
+        with:
+          name: architecture-review
+          retention-days: 3
+          path: |
+            ${{ runner.temp }}/diff.md
+            ${{ runner.temp }}/architecture.html

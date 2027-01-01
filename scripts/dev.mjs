@@ -10,6 +10,9 @@ const target = path.resolve(args[0] ?? '.');
 if (!existsSync(target)) { console.error(`No such folder or file: ${target}`); process.exit(1); }
 process.env.STACKSCAPE_REPO = target;
 const server = await createServer({ configFile: path.resolve('vite.config.ts') });
-await server.listen();
+// Vite already closes on SIGTERM.
+process.once('SIGINT', async () => { await server.close(); });
+try { await server.listen(); }
+catch (err) { await server.close(); throw err; }
 server.printUrls();
 console.log(`\n  map of ${target}\n  edit src/viewer/** → hot reload · edit src/scanner/** → re-scan\n`);

@@ -1,6 +1,6 @@
 // Repo file access: one walk, ignore the usual junk, read lazily, never load huge or binary files.
 import fg from 'fast-glob';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, lstat, realpath, access } from 'node:fs/promises';
 import path from 'node:path';
 
 export const IGNORE = [
@@ -19,16 +19,21 @@ const MAX_BYTES = 768 * 1024;
 
 export class RepoFS {
   files: string[] = [];
+  private allowed = new Set<string>();
   private cache = new Map<string, string[] | null>();
   constructor(public root: string) {}
 
   async walk() {
+    this.root = await realpath(this.root);
+    await access(this.root, 4);
     this.files = (await fg('**/*', { cwd: this.root, ignore: IGNORE, dot: true, onlyFiles: true, followSymbolicLinks: false, suppressErrors: true }))
-      .filter(f => !HIDDEN_DIR.test(f))
+      .filter(f => !HIDDEN_DIR.test(f) && !/(^|\/)(?:\.env(?:\.(?!(?:example|sample|template|defaults|dist|local\.example)$).*)?|secrets?\.(?:xcconfig|json|ya?ml))$/i.test(f))
       .sort();
     // Elixir keeps fetched dependency source in deps/ next to mix.exs
     const mixDeps = this.files.filter(f => /(^|\/)mix\.exs$/.test(f)).map(f => f.replace(/mix\.exs$/, 'deps/'));
     if (mixDeps.length) this.files = this.files.filter(f => !mixDeps.some(d => f.startsWith(d)));
+    this.allowed = new Set(this.files);
+    this.cache.clear();
     return this;
   }
 
@@ -36,12 +41,13 @@ export class RepoFS {
   under(dir: string) { return dir ? this.files.filter(f => f.startsWith(dir + '/')) : this.files; }
 
   async lines(rel: string, keep = true): Promise<string[]> {
+    if (!this.allowed.has(rel)) return [];
     if (this.cache.has(rel)) return this.cache.get(rel) ?? [];
     let out: string[] | null = null;
     try {
       const abs = path.join(this.root, rel);
-      const st = await stat(abs);
-      if (st.size <= MAX_BYTES) {
+      const st = await lstat(abs);
+      if (st.isFile() && st.size <= MAX_BYTES && path.relative(this.root, await realpath(abs)) === path.normalize(rel)) {
         const buf = await readFile(abs);
         if (!buf.subarray(0, 4096).includes(0)) out = buf.toString('utf8').split(/\r?\n/);
       }

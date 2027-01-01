@@ -1,15 +1,14 @@
 // stackscape: scan a repo and render its system design as an interactive 3D map.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ArchGraph } from './shared/graph.ts';
-import { KIND_LABEL } from './shared/graph.ts';
+import { KIND_LABEL, isGraph, repositoryUrl } from './shared/graph.ts';
 import { scan } from './scanner/scan.ts';
 import { diff } from './scanner/diff.ts';
-import { enrich } from './scanner/llm.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // bundled: dist/stackscape.mjs next to dist/viewer.html; from source: src/cli.ts -> ../dist/viewer.html
@@ -40,8 +39,7 @@ ${bold('Options')}
   --look <look>         clay (default), or the preview looks minimal / bauhaus
   --repo-url <url>      make evidence clickable (auto-detected from git remote)
   --ref <branch>        branch/commit for evidence links (auto-detected)
-  --ai                  ask Claude to propose connections the parsers missed
-                        (needs ANTHROPIC_API_KEY; unverifiable proposals are dropped)
+  --ai                  deprecated, runs the local scanner only
   -q, --quiet           only print the output path
   -v, --version · -h, --help
 
@@ -61,7 +59,7 @@ function parseArgs(argv: string[]) {
   const o: Opts = { open: true, ai: false, quiet: false, help: false, version: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    const val = () => { const v = argv[++i]; if (v === undefined) throw new Error(`${a} needs a value`); return v; };
+    const val = () => { const v = argv[++i]; if (!v || v.startsWith('-')) throw new Error(`${a} needs a value`); return v; };
     if (a === '-o' || a === '--out') o.out = val();
     else if (a === '--json') o.json = val();
     else if (a === '--name') o.name = val();
@@ -89,7 +87,7 @@ function gitInfo(dir: string): { url?: string; ref?: string } {
   const remote = git('remote', 'get-url', 'origin');
   let url: string | undefined;
   const m = remote.match(/^(?:git@|ssh:\/\/git@)([^:/]+)[:/](.+?)(?:\.git)?$/) ?? remote.match(/^https?:\/\/(?:[^@/]+@)?([^/]+)\/(.+?)(?:\.git)?$/);
-  if (m && /github|gitlab|bitbucket/.test(m[1])) url = `https://${m[1]}/${m[2]}`;
+  if (m && /github|gitlab|bitbucket/.test(m[1])) url = repositoryUrl(`https://${m[1]}/${m[2]}`);
   const ref = git('rev-parse', '--abbrev-ref', 'HEAD');
   return { url, ref: ref && ref !== 'HEAD' ? ref : git('rev-parse', '--short', 'HEAD') || undefined };
 }
@@ -106,15 +104,33 @@ export async function renderHtml(graph: ArchGraph, out: string, options: ViewerO
   const optMarker = '<script id="stackscape-options" type="application/json">null</script>';
   if (!tpl.includes(marker)) throw new Error('Viewer template is missing the data slot.');
   if (!tpl.includes(optMarker)) throw new Error('Viewer template is out of date (no options slot). Run: npm run build');
-  const html = tpl.replace(marker, () => `<script id="stackscape-data" type="application/json">${scriptJson(graph)}</script>`)
+  const html = tpl.replace('<head>', `<head><meta http-equiv="Content-Security-Policy" content="connect-src 'none'; object-src 'none'; base-uri 'none'; img-src data: blob:; font-src data:">`)
+    .replace(marker, () => `<script id="stackscape-data" type="application/json">${scriptJson(graph)}</script>`)
     .replace(optMarker, () => `<script id="stackscape-options" type="application/json">${scriptJson(options)}</script>`)
     .replace(/<title>[^<]*<\/title>/, () => `<title>${graph.repo.name.replace(/[<&]/g, '')} · Architecture</title>`);
-  mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
-  await writeFile(out, html);
+  await save(out, html);
+}
+
+async function readGraph(file: string): Promise<ArchGraph> {
+  const raw = await readFile(file, 'utf8');
+  let graph;
+  try { graph = JSON.parse(raw); } catch { throw new Error(`Invalid JSON in ${file}`); }
+  if (!isGraph(graph)) throw new Error(`Invalid Stackscape graph in ${file}`);
+  if (graph.repo.url && !repositoryUrl(graph.repo.url)) throw new Error(`Invalid repository URL in ${file}`);
+  return graph;
+}
+
+async function save(file: string, data: string) {
+  mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  const existing = await lstat(file).catch(err => {
+    if (err.code !== 'ENOENT') throw err;
+  });
+  if (existing && !existing.isFile()) throw new Error(`Expected a regular output file: ${file}`);
+  await writeFile(file, data, { mode: 0o600, flag: existing ? 'w' : 'wx' });
 }
 
 function openInBrowser(file: string) {
-  const cmd = process.platform === 'darwin' ? ['open', [file]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', file]] : ['xdg-open', [file]];
+  const cmd = process.platform === 'darwin' ? ['open', [file]] : process.platform === 'win32' ? ['rundll32.exe', ['url.dll,FileProtocolHandler', file]] : ['xdg-open', [file]];
   try { spawn(cmd[0] as string, cmd[1] as string[], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); return true; } catch { return false; }
 }
 
@@ -142,8 +158,8 @@ async function main() {
   if (o.help || cmd === 'help') { console.log(HELP); return; }
 
   if (cmd === 'diff') {
-    if (pos.length < 2) throw new Error('Usage: stackscape diff <before.json> <after.json>');
-    const [a, b] = await Promise.all(pos.slice(0, 2).map(async p => JSON.parse(await readFile(p, 'utf8')) as ArchGraph));
+    if (pos.length !== 2) throw new Error('Usage: stackscape diff <before.json> <after.json>');
+    const [a, b] = await Promise.all(pos.map(readGraph));
     console.log(diff(a, b).markdown);
     return;
   }
@@ -151,34 +167,34 @@ async function main() {
   let graph: ArchGraph;
   let dir = '.';
   if (cmd === 'render') {
-    if (!pos[0]) throw new Error('Usage: stackscape render <graph.json>');
-    graph = JSON.parse(await readFile(pos[0], 'utf8'));
+    if (pos.length !== 1) throw new Error('Usage: stackscape render <graph.json>');
+    graph = await readGraph(pos[0]);
   } else {
+    if (pos.length > 1) throw new Error('Usage: stackscape [dir]');
+    if (o['repo-url'] && !repositoryUrl(o['repo-url'])) throw new Error('Expected an HTTP(S) repository URL without credentials, query or fragment');
     dir = path.resolve(pos[0] ?? '.');
     if (!existsSync(dir)) throw new Error(`No such folder: ${dir}`);
+    if (!(await stat(dir)).isDirectory()) throw new Error(`Not a directory: ${dir}`);
     const git = gitInfo(dir);
     log(dim(`scanning ${dir} …`));
     const res = await scan(dir, { name: o.name, url: o['repo-url'] ?? git.url, ref: o.ref ?? git.ref });
     graph = res.graph;
-    if (o.ai) {
-      const key = process.env.ANTHROPIC_API_KEY;
-      if (!key) log(yellow('--ai skipped: set ANTHROPIC_API_KEY first'));
-      else {
-        try {
-          const r = await enrich(graph, res.fs, { apiKey: key, model: process.env.STACKSCAPE_MODEL ?? 'claude-sonnet-5-5' });
-          log(`AI pass: ${r.added} connection(s) added, ${r.rejected} rejected for lacking verifiable evidence`);
-        } catch (e) { log(yellow(`AI pass skipped: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`)); }
-      }
-    }
+    if (o.ai) log(yellow('--ai is disabled for privacy. Only local analysis was used.'));
     if (!graph.nodes.length) {
       log(yellow('Found nothing to map. stackscape looks for package.json, Cargo.toml, go.mod, requirements.txt, Dockerfiles,\n' +
         'docker-compose, Kubernetes, Terraform and deploy configs. Is this the right folder?'));
     }
   }
-  if (o.json) await writeFile(o.json, JSON.stringify(graph, null, 2));
+  if (o.json && o.out && path.relative(o.json, o.out) === '') throw new Error('--out and --json need different paths');
+  if (o.json) await save(o.json, JSON.stringify(graph, null, 2));
   const slug = graph.repo.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'repo';
-  const out = path.resolve(o.out ?? path.join(os.tmpdir(), 'stackscape', `${slug}.html`));
-  await renderHtml(graph, out, { look: o.look });
+  const temp = o.out ? undefined : await mkdtemp(path.join(os.tmpdir(), 'stackscape-'));
+  const out = path.resolve(o.out ?? path.join(temp!, `${slug.slice(0, 100)}.html`));
+  try { await renderHtml(graph, out, { look: o.look }); }
+  catch (err) {
+    if (temp) await rm(temp, { recursive: true, force: true });
+    throw err;
+  }
 
   if (o.quiet) { console.log(out); }
   else {

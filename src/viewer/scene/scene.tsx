@@ -5,7 +5,7 @@ import { OrbitControls, OrthographicCamera, PerspectiveCamera } from '@react-thr
 import { animate, useReducedMotion } from 'motion/react';
 import * as THREE from 'three';
 import { pointScale, sharedUniforms, type SharedUniforms } from './gl.ts';
-import { BundlePicker, Edges, Floor, Flow, Islands, Lettering, Lights, Nodes, Plugs, shade, viewInfo, type Ctx, type Focus, type Lettering as LetteringState, type NodeFrame, type ViewInfo } from './layers.tsx';
+import { BundlePicker, Edges, Floor, Flow, Islands, Lettering, Lights, Nodes, Plugs, viewInfo, type Ctx, type Focus, type Lettering as LetteringState, type NodeFrame, type ViewInfo } from './layers.tsx';
 import { Glyph } from '../ui/glyphs.tsx';
 import { findPath, type VEdge, type View, type VNode } from '../model/view.ts';
 import { ui, useUI } from '../state/store.ts';

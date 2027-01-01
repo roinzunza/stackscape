@@ -3,7 +3,7 @@
 // Bundles promo.tsx, plays it in headless Chromium while driving the real map, and turns Chrome's screencast into a GIF.
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,9 +18,8 @@ const { PNG } = pngjs;
 const [input, out = 'docs/demo.gif'] = process.argv.slice(2);
 if (!input) { console.error('usage: node scripts/readme-gif/record.mjs <graph.json | map.html> [out.gif]'); process.exit(1); }
 const here = path.dirname(fileURLToPath(import.meta.url));
-const work = path.join(os.tmpdir(), 'stackscape-gif');
-rmSync(work, { recursive: true, force: true });
-mkdirSync(work, { recursive: true });
+const work = mkdtempSync(path.join(os.tmpdir(), 'stackscape-gif-'));
+process.once('exit', () => rmSync(work, { recursive: true, force: true }));
 
 const W = 1280, H = 800, FPS = 12, OUT_W = 960;
 

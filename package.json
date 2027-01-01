@@ -1,7 +1,7 @@
 {
   "name": "stackscape",
   "version": "0.1.0",
-  "description": "Scan a repo and explore its system design as an interactive 3D map, with every connection backed by the file and line that proves it.",
+  "description": "Local CLI that maps services, dependencies and infrastructure from source and config into an interactive 3D architecture diagram with file and line evidence.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -20,7 +20,15 @@
     "infrastructure",
     "monorepo",
     "devtools",
-    "cli"
+    "cli",
+    "dependency-graph",
+    "architecture-diagram",
+    "microservices",
+    "codebase-visualization",
+    "docker-compose",
+    "kubernetes",
+    "terraform",
+    "static-analysis"
   ],
   "type": "module",
   "bin": {
@@ -37,13 +45,17 @@
   "scripts": {
     "build": "npm run build:viewer && npm run build:cli",
     "build:viewer": "vite build --config vite.config.ts",
-    "build:cli": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node20 --outfile=dist/stackscape.mjs --banner:js=\"#!/usr/bin/env node\nimport { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" && chmod +x dist/stackscape.mjs",
+    "build:cli": "node scripts/build-cli.mjs",
     "dev": "node scripts/dev.mjs",
     "start": "tsx src/cli.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "prepare": "npm run build",
-    "prepublishOnly": "npm run build && npm run typecheck",
-    "gif": "npm run build && node scripts/readme-gif/record.mjs scripts/readme-gif/acme.json docs/demo.gif"
+    "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run test:pack",
+    "gif": "npm run build && node scripts/readme-gif/record.mjs scripts/readme-gif/acme.json docs/demo.gif",
+    "test": "node --import tsx --test test/scanner.test.mjs test/cli.test.mjs",
+    "coverage": "c8 --all --include=\"src/**/*.ts\" --include=\"src/**/*.tsx\" --reporter=text --reporter=lcov npm test",
+    "lint": "oxlint --deny-warnings -A no-useless-escape -A unicorn/no-useless-spread -A unicorn/no-useless-fallback-in-spread -A unicorn/prefer-string-starts-ends-with src scripts test vite.config.ts",
+    "test:pack": "node scripts/test-pack.mjs"
   },
   "devDependencies": {
     "@fontsource/fredoka": "^5.3.0",
@@ -57,20 +69,23 @@
     "@types/react-dom": "19.1.2",
     "@types/three": "0.176.0",
     "@vitejs/plugin-react": "4.4.1",
+    "c8": "9.1.0",
     "esbuild": "0.25.4",
     "fast-glob": "3.3.3",
     "gifenc": "^1.0.3",
     "motion": "12.9.2",
+    "oxlint": "1.100.0",
     "playwright-core": "^1.64.0",
     "pngjs": "^7.0.0",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "smol-toml": "1.3.4",
+    "smol-toml": "1.9.1",
     "three": "0.176.0",
     "tsx": "4.19.4",
     "typescript": "5.8.3",
-    "vite": "6.3.5",
+    "vite": "6.4.6",
     "vite-plugin-singlefile": "2.2.0",
-    "yaml": "2.7.1"
-  }
+    "yaml": "2.9.1"
+  },
+  "author": "Ro-in (https://github.com/roinzunza)"
 }

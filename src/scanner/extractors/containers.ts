@@ -81,11 +81,11 @@ export async function compose(ctx: Ctx) {
     for (const [name, svc] of Object.entries<any>(services)) {
       const me = ids.get(name); if (!me) continue;
       const deps = Array.isArray(svc?.depends_on) ? svc.depends_on : Object.keys(svc?.depends_on ?? {});
-      for (const d of [...deps, ...(svc?.links ?? []).map((l: string) => l.split(':')[0])]) {
+      for (const d of [...deps, ...(Array.isArray(svc.links) ? svc.links : []).map((l: unknown) => String(l).split(':')[0])]) {
         const to = ids.get(d); if (to && to.kind !== 'worker') b.edge({ from: me.id, to: to.id, kind: edgeKindFor(to.kind), confidence: .85, evidence: ev(name, d) });
       }
       const env: [string, string][] = Array.isArray(svc?.environment)
-        ? svc.environment.map((s: string) => { const i = String(s).indexOf('='); return [s.slice(0, i), s.slice(i + 1)]; })
+        ? svc.environment.map(String).map((s: string) => { const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)]; })
         : Object.entries(svc?.environment ?? {}).map(([k, v]) => [k, String(v ?? '')]);
       const u = ctx.units.find(x => x.id === me.id);
       for (const [k, v] of env) {
@@ -102,8 +102,10 @@ export async function compose(ctx: Ctx) {
 
 function secretNames(spec: unknown): string[] {
   const out = new Set<string>();
+  const seen = new WeakSet();
   const walk = (x: any, key?: string) => {
-    if (!x || typeof x !== 'object') return;
+    if (!x || typeof x !== 'object' || seen.has(x)) return;
+    seen.add(x);
     if (Array.isArray(x)) { for (const v of x) walk(v, key); return; }
     if (key === 'secretKeyRef' || key === 'secretRef' || key === 'secret') { const n = x.secretName ?? x.name; if (typeof n === 'string') out.add(n); }
     for (const [k, v] of Object.entries(x)) walk(v, k);

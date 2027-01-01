@@ -10,7 +10,7 @@
 | `stackscape diff a.json b.json` | List what was added or removed between two scans, as Markdown |
 | `stackscape render graph.json` | Turn a saved graph back into a map |
 
-Options: `-o, --out <file>`, `--json <file>`, `--no-open`, `--name <title>`, `--repo-url <url>` and `--ref <branch>` (read from git automatically, so evidence links open on GitHub), `--ai`, `-q, --quiet`, `--help`, `--version`.
+Options: `-o, --out <file>`, `--json <file>`, `--no-open`, `--name <title>`, `--repo-url <url>` and `--ref <branch>` (read from git automatically, so evidence links open on GitHub), `--look <clay|minimal|bauhaus>`, `-q, --quiet`, `--help`, `--version`.
 
 Without installing, use `npx stackscape` in place of `stackscape`. To update an install, run `npm install -g stackscape` again. To remove it, run `npm uninstall -g stackscape`.
 
@@ -50,12 +50,10 @@ You don't need to change anything, but these help:
 
 ## Use it in CI
 
-[`examples/stackscape-pr.yml`](../examples/stackscape-pr.yml) scans the base and head of each pull request and comments the architecture changes:
+[`examples/stackscape-pr.yml`](../examples/stackscape-pr.yml) compares the base commit with the proposed merge. It saves the HTML map and Markdown diff as a short-lived artifact. Check who can access Actions artifacts before enabling it. Review the pinned CLI version when updating the workflow.
 
-> ### Architecture changes
-> - ➕ **Redis** (cache) in `apps/api/src/cache.ts:8`
-> - ➕ api → Redis (data, redis) in `apps/api/src/cache.ts:8`
+Diff compares component identities, kinds, platforms and non-deploy connection identities. A change in evidence alone does not count. Both a change and no change exit with code 0.
 
-## Optional: `--ai`
+## Local execution
 
-`--ai` sends the graph and the calls the scanner couldn't resolve to Claude (needs `ANTHROPIC_API_KEY`). Each suggested connection must point to one of those lines or it's dropped. Accepted ones are labelled "AI-inferred" on the map. This is the only option that sends anything off your machine.
+Current source accepts `--ai` as a deprecated no-op. Older versions with remote enrichment could send raw source lines and graph details to Anthropic with this flag. Omit it on those versions.

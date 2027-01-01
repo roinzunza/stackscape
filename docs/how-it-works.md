@@ -1,6 +1,6 @@
 # How it works
 
-stackscape doesn't use AI (unless you pass `--ai`) and doesn't need a design doc. It reads the files every project already has.
+Stackscape uses local static analysis. It reads the files every project already has.
 
 ```
 your repo  >  walk  >  find units  >  find where they run  >  read code  >  merge  >  graph.json  >  map
@@ -19,8 +19,10 @@ your repo  >  walk  >  find units  >  find where they run  >  read code  >  merg
 
 ## Privacy
 
-Everything runs locally. Values that look like secrets are masked, and real secret files (`.env`, `Secrets.xcconfig`) are never read. The map is a single HTML file with the graph inside it.
+The scanner skips symbolic links, dependencies, hidden directories other than `.github`, common secret filenames, binary-looking content and files larger than 768 KiB. It reads environment templates such as `.env.example`. The ignore list is independent of `.gitignore`. Untracked files may contribute evidence.
+
+HTML includes the graph, source excerpts and a bundled viewer. Redaction handles common credential patterns and can miss custom formats. Review the map and its JSON before sharing.
 
 ## Performance
 
-Each kind of shape is one instanced mesh, all connections share one buffer, and labels hide when they'd overlap. On a 3,000-component test system with every group open, the map stays at 60 frames per second. Systems with more than 500 components open with large groups folded.
+Each kind of shape uses an instanced mesh. Connections share a buffer and labels hide when they overlap. Systems with more than 500 components open with large groups folded.

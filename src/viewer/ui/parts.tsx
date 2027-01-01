@@ -1,3 +1,4 @@
+import { repositoryUrl } from '../../shared/graph.ts';
 // Small pieces shared by the top bar, the Stack outline and the Inspector.
 import { useEffect, useState } from 'react';
 import type { ArchGraph, Evidence, NodeKind } from '../../shared/graph.ts';
@@ -24,7 +25,7 @@ export function KindDot({ kind, size = 10 }: { kind: NodeKind; size?: number }) 
 }
 
 export function evidenceUrl(g: ArchGraph, e: Evidence) {
-  if (!g.repo.url) return undefined;
+  if (!g.repo.url || !repositoryUrl(g.repo.url)) return undefined;
   const base = g.repo.url.replace(/\.git$/, '').replace(/\/$/, '');
   return `${base}/blob/${encodeURIComponent(g.repo.ref ?? 'HEAD')}/${e.file.split('/').map(encodeURIComponent).join('/')}${e.line ? `#L${e.line}` : ''}`;
 }
