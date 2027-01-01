@@ -1,6 +1,6 @@
 {
   "name": "stackscape",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local CLI that maps services, dependencies and infrastructure from source and config into an interactive 3D architecture diagram with file and line evidence.",
   "license": "MIT",
   "repository": {
