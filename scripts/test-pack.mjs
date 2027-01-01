@@ -7,7 +7,8 @@ import { join } from 'node:path';
 const dir = mkdtempSync(join(tmpdir(), 'stackscape-install-'));
 const npm = (args, cwd) => execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd, encoding: 'utf8' });
 try {
-  const [pack] = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--pack-destination', dir]));
+  // npm 10 can still run prepare with --ignore-scripts. Keep build logs off JSON stdout.
+  const [pack] = JSON.parse(npm(['pack', '--json', '--ignore-scripts', '--foreground-scripts=false', '--pack-destination', dir]));
   assert.deepEqual(pack.files.map(f => f.path).sort(), ['LICENSE', 'README.md', 'dist/stackscape.mjs', 'dist/viewer.html', 'package.json']);
   npm(['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', './' + pack.filename], dir);
   const bin = join(dir, 'node_modules', 'stackscape', 'dist', 'stackscape.mjs');
