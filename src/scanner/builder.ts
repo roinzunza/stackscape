@@ -13,6 +13,7 @@ const SECRETISH = /(secret|password|passwd|token|api[_-]?key|private[_-]?key|cre
 /** Never let a credential value end up in the map. */
 export function redact(line: string): string {
   let s = line.trim();
+  if (/(?:authorization|cookie|password|passwd|credential|secret|token|api[_-]?key|private[_-]?key)[\w."']*\s*[:=]|\b(?:select|update|insert|delete)\b.*['"]/i.test(s)) return '•••';
   // Mask before clipping so a long URL cannot expose a partial credential.
   s = s.replace(/(\bBearer\s+)[^\s"',}]+/gi, '$1•••');
   s = s.replace(/(\w+:\/\/)[^/\s@]+@/g, '$1•••@');

@@ -4,7 +4,30 @@ import type { NodeKind } from '../../shared/graph.ts';
 import type { Look, Scheme } from './theme.ts';
 import type { GroupBy } from '../model/grouping.ts';
 
+import type { Transfer } from '../model/playback.ts';
+
+export interface Anchor {
+  transfer: Transfer;
+  from?: string;
+  to?: string;
+  pinned: boolean;
+  element?: HTMLDivElement | null;
+}
+export interface Playback {
+  spot: Spot;
+  anchors: Anchor[];
+  clock: { t:number };
+  frame: string;
+  inspect: (anchor:Anchor) => void;
+}
 export interface UIState {
+  minimap:boolean;
+  tool: 'lab'|'service'|'ask'|null;
+  entryId: string;
+  serviceId: string;
+  explorer: boolean;
+  flowPanel: boolean;
+  playback: Playback | null;
   selected: string | null;          // display node id
   hovered: string | null;            // a node id, or 'bundle:…' for a pipe
   hoverGroup: string | null;         // tab under the pointer (a shelf also shows its edges)
@@ -50,7 +73,7 @@ export function createStore<T extends object>(init: T) {
 }
 
 export const ui = createStore<UIState>({
-  selected: null, hovered: null, hoverGroup: null, traceMode: false, traceFrom: null, path: null, view: '3d', look: 'clay', scheme: 'light',
+  minimap:false, tool:null,entryId:'',serviceId:'', explorer: false, flowPanel: false, playback: null, selected: null, hovered: null, hoverGroup: null, traceMode: false, traceFrom: null, path: null, view: '3d', look: 'clay', scheme: 'light',
   hiddenKinds: new Set(), showDeploy: false, lowConfidence: true, collapsed: new Set(), flow: true,
   focusTick: 0, fitTick: 0, search: '',
   insets: { l: 0, r: 0, t: 0, b: 0 }, spot: null, hoverSpot: null, history: [],

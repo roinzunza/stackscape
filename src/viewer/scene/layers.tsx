@@ -5,11 +5,13 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { EdgeKind } from '../../shared/graph.ts';
-import { ARC, COLOR_FRAG, asTemplate, cometTemplate, depthFor, instanceAttrs, lineTemplate, patch, tubeTemplate, type SharedUniforms } from './gl.ts';
+import { placeCard, type Rect } from './placement.ts';
+import { tones } from '../model/playback.ts';
+import { pointScale, ARC, COLOR_FRAG, asTemplate, cometTemplate, depthFor, instanceAttrs, lineTemplate, patch, tubeTemplate, type SharedUniforms } from './gl.ts';
 import { shelfSides, type Bundle, type View } from '../model/view.ts';
 import { routeAll, type ShelfSide } from './routing.ts';
 import { BAUHAUS_PIECES } from './shapes.ts';
-import { ui, useUI } from '../state/store.ts';
+import { ui, useUI, type Playback } from '../state/store.ts';
 import type { IslandRole, LookDef, NodeInfo } from '../state/theme.ts';
 import { islandAt, type Trans } from './transition.ts';
 
@@ -66,7 +68,7 @@ const FADE_PIPE = 0.9, FADE_GROUP = 0.55;
 /** Per island; `fade` is written by the label projector. */
 export interface Lettering { fade: Float32Array; height: Float32Array }
 
-export interface Ctx { view: View; tr: Trans; look: LookDef; info: ViewInfo; frame: NodeFrame; U: SharedUniforms; focus: Focus; flow: boolean; lettering: Lettering }
+export interface Ctx { obstacles: Rect[]; view: View; tr: Trans; look: LookDef; info: ViewInfo; frame: NodeFrame; U: SharedUniforms; focus: Focus; flow: boolean; lettering: Lettering }
 
 const color = new THREE.Color(), bgColor = new THREE.Color();
 /** Darken (f > 0) or lighten (f < 0) an sRGB hex color. */
@@ -80,8 +82,14 @@ const isDark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (
 /** Colors are pushed toward the background when dimmed or low-confidence. */
 function edgeColors(c: Ctx, of: (k: EdgeKind) => string, out: Float32Array, per = 1) {
   bgColor.set(c.look.colors.bg);
+  const active = ui.get().playback?.anchors.filter(a=>a.transfer.edge && !a.pinned);
   c.info.drawn.forEach((e, k) => {
     color.set(of(e.kind));
+    if(active && c.focus.edgeState[k]===1){
+      const hit=active.find(a=>c.view.edges[k]?.src.some(s=>s.id===a.transfer.edge));
+      if(hit) color.lerp(bgColor.set(tones[hit.transfer.kind]),0.52);
+      bgColor.set(c.look.colors.bg);
+    }
     if (e.confidence < 0.6) color.lerp(bgColor, 0.3);
     if (c.focus.edgeState[k] === -1) color.lerp(bgColor, e.bundle ? FADE_PIPE : c.look.colors.dimMix);
     for (let r = 0; r < per; r++) out.set([color.r, color.g, color.b], (k * per + r) * 3);
@@ -620,7 +628,9 @@ function PlugMesh({ c }: { c: Ctx }) {
 }
 
 // ---------------- flow
-export function Flow({ c }: { c: Ctx }) {
+export function Flow({ c, reduced }: { c: Ctx; reduced: boolean }) {
+  const playback = useUI(s => s.playback);
+  if (playback) return <Packets c={c} reduced={reduced} playback={playback} />;
   if (!c.info.drawn.length || !c.flow) return null;
   if (c.look.flow === 'beads') return <Beads c={c} />;
   if (c.look.flow === 'comets') return <Comets c={c} />;
@@ -772,4 +782,248 @@ export function BundlePicker({ c }: { c: Ctx }) {
     onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); const id = idOf(e); if (id && ui.get().hovered !== id) { ui.set({ hovered: id }); document.body.style.cursor = 'pointer'; } }}
     onPointerOut={() => { if (ui.get().hovered?.startsWith('bundle:')) ui.set({ hovered: null }); document.body.style.cursor = ''; }}
     onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); const id = idOf(e); if (id && !ui.get().traceMode) ui.set(s => ({ selected: s.selected === id ? null : id, path: null })); }} />;
+}
+
+// Sample the same quadratic arc or orthogonal route as the instanced edge shaders.
+function Packets({ c, reduced, playback }: { c: Ctx; reduced: boolean; playback: Playback }) {
+  const routes = useRoutes(c);
+  const paths = useMemo(() => {
+    const pairs = new Map<string, number>(),
+      paths = new Map<string, { index: number; lift: number }>();
+    c.view.edges.forEach((e, index) => {
+      const pair = [e.from, e.to].sort().join('|');
+      const nth = pairs.get(pair) ?? 0;
+      pairs.set(pair, nth + 1);
+      for (const src of e.src) paths.set(src.id, { index, lift: 1 + 0.3 * nth });
+    });
+    return paths;
+  }, [c.view]);
+  const packets = useMemo(
+    () =>
+      playback.anchors.map((a) => {
+        const path = paths.get(a.transfer.edge ?? '');
+        return {
+          a,
+          path,
+          reverse: path && c.view.edges[path.index].to === a.from,
+          curve: new THREE.QuadraticBezierCurve3(),
+          points: Array.from({ length: 4 }, () => new THREE.Vector3()),
+          packet: null as THREE.Group | null,
+          trail: [] as THREE.Mesh[],
+          ring: null as THREE.Mesh | null,
+          tip: new THREE.Vector3(),
+          anchor: new THREE.Vector3(),
+          slot: -1,
+        };
+      }),
+    [paths, playback.anchors, c.view]
+  );
+  const box = useMemo(() => new RoundedBoxGeometry(1, 0.85, 0.72, 3, 0.17), []);
+  useDispose(box);
+  const capsule = useMemo(() => new THREE.CapsuleGeometry(0.34, 0.52, 6, 16).rotateZ(Math.PI/2), []);
+  const drum = useMemo(() => new THREE.CylinderGeometry(0.5,0.5,0.91,24), []);
+  useDispose(capsule);
+  useDispose(drum);
+  const v = useMemo(() => new THREE.Vector3(), []);
+  const trailPoint = useMemo(() => new THREE.Vector3(), []);
+  const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  useFrame(({ camera, size: { width, height } }) => {
+    const progress = c.tr.progress.get(),
+      L = c.look;
+    const time = reduced ? 0.5 : Math.min(1, playback.clock.t);
+    const ps = pointScale(camera, height);
+    const scale = (q: THREE.Vector3) => (ps.ortho ? 1 : q.distanceTo(camera.position)) / ps.px;
+    const screen = (q: THREE.Vector3) => {
+      q.project(camera);
+      q.set(((1 + q.x) * width) / 2, ((1 - q.y) * height) / 2, q.z);
+    };
+    const avoid: Rect[] = c.obstacles.slice(0, 80);
+    const { insets } = ui.get();
+    const protect = c.view.nodes.length <= 40 ? c.view.nodes.map((n) => n.id) : playback.spot.nodes;
+    for (const id of protect) {
+      const i = c.view.index.get(id);
+      if (i === undefined) continue;
+      v.fromArray(c.frame.pos, i * 3);
+      v.y += 1;
+      const r = Math.min(96, Math.max(36, 1.5 / scale(v))) * (playback.spot.nodes.includes(id) ? 1 : 0.74);
+      screen(v);
+      avoid.push({ x: v.x - r, y: v.y - r - 24, w: r * 2, h: r * 2 + 32 });
+    }
+    for (const item of packets) {
+      const { path, a, points, curve, packet, tip, anchor, ring } = item;
+      const source = c.view.index.get(a.from ?? ''),
+        dest = c.view.index.get(a.to ?? '') ?? source;
+      const local = source ?? dest;
+      if (a.element) {
+        const activity=path?(time<0.77?'moving':'received'):'local';
+        if(a.element.dataset.phase!==activity)a.element.dataset.phase=activity;
+      }
+      if (path) {
+        const edge = c.view.edges[path.index];
+        if (routes) {
+          for (let j = 0; j < 4; j++) {
+            const k = path.index * 8 + j * 2;
+            points[j].set(
+              THREE.MathUtils.lerp(routes.from[k], routes.to[k], progress),
+              L.edgeY,
+              THREE.MathUtils.lerp(routes.from[k + 1], routes.to[k + 1], progress)
+            );
+          }
+        } else {
+          const end = (id: string, q: THREE.Vector3) =>
+            q
+              .fromArray(endAt(c.tr, id, 'from'))
+              .lerp(v.fromArray(endAt(c.tr, id, 'to')), progress)
+              .setY(L.edgeY);
+          end(edge.from, curve.v0);
+          end(edge.to, curve.v2);
+          curve.v1.lerpVectors(curve.v0, curve.v2, 0.5);
+          curve.v1.y += path.lift * (L.lift0 + L.liftK * curve.v0.distanceTo(curve.v2));
+        }
+        const sample = (f: number, q: THREE.Vector3) => {
+          const t = item.reverse ? 1 - f : f;
+          if (!routes) return curve.getPoint(t, q);
+          let d = t * (points[0].distanceTo(points[1]) + points[1].distanceTo(points[2]) + points[2].distanceTo(points[3]));
+          for (let j = 0; j < 3; j++) {
+            const len = points[j].distanceTo(points[j + 1]);
+            if (d <= len || j === 2) return q.lerpVectors(points[j], points[j + 1], d / (len || 1));
+            d -= len;
+          }
+        };
+        sample(0.5, anchor);
+        const t = 0.11 + 0.78 * Math.min(1, time / 0.85);
+        sample(a.pinned ? 0.5 : t, tip);
+        if (packet) {
+          packet.position.copy(tip);
+          packet.scale.setScalar(scale(tip) * (width < 540 ? 17 : 23));
+          packet.quaternion.copy(camera.quaternion);
+          packet.rotateX(0.38);
+          packet.rotateY(-0.56);
+          trailPoint.copy(tip);
+          for (const [j, m] of item.trail.entries()) {
+            sample(Math.max(0, t - (j + 1) * 0.044), m.position);
+            const width = scale(tip) * (3.8 - j * 0.8);
+            m.scale.set(width, m.position.distanceTo(trailPoint), width);
+            m.quaternion.setFromUnitVectors(up, v.subVectors(trailPoint, m.position).normalize());
+            v.copy(m.position);
+            m.position.lerp(trailPoint, 0.5);
+            trailPoint.copy(v);
+            m.visible = t > (j + 1) * 0.044;
+          }
+        }
+      } else if (local !== undefined) {
+        anchor.fromArray(c.frame.pos, local * 3);
+        anchor.y += 1.25;
+        tip.copy(anchor);
+      } else {
+        // An uncorrelated span has no physical location. Keep its preview readable without drawing a link.
+        anchor.set((width + insets.l - insets.r) / 2, (height + insets.t - insets.b) / 2, 0);
+        tip.copy(anchor);
+      }
+      if (ring && dest !== undefined) {
+        ring.position.fromArray(c.frame.pos, dest * 3);
+        ring.position.y += 0.12;
+        const pulse = path ? Math.max(0, (time - 0.72) / 0.28) : time;
+        ring.scale.setScalar(1.55 + (reduced ? 0 : 0.36 * Math.sin(Math.PI * pulse)));
+        (ring.material as THREE.MeshBasicMaterial).opacity = reduced ? 0.55 : 0.32 + 0.5 * Math.sin(Math.PI * pulse);
+      }
+      if (path || local !== undefined) {
+        screen(tip);
+        screen(anchor);
+      }
+      avoid.push({ x: anchor.x - 28, y: anchor.y - 28, w: 56, h: 56 });
+    }
+    for (const item of packets) {
+      const { a, tip, anchor } = item;
+      if (!a.element) continue;
+      if (Math.abs(anchor.z) > 1) {
+        a.element.style.visibility = 'hidden';
+        continue;
+      }
+      item.slot = placeCard(a.element, anchor.x, anchor.y, tip.x, tip.y, width, height, insets, avoid, item.slot);
+    }
+  });
+  return (
+    <>
+      {packets.map((item, i) => {
+        if (item.a.pinned) return null;
+        const kind = item.a.transfer.kind;
+        const color = tones[kind];
+        const shape = kind === 'query' ? drum : kind === 'cache' ? capsule : box;
+        // A drum, grid, capsule, envelope or return chevron remains legible at small scales.
+        const marks = kind==='result' ? [-0.18,0.18].flatMap(x=>[-0.13,0.13].map(y=>[x,y,0.24,0.14,0]))
+          : kind==='query' ? [[0,0.14,0.56,0.065,0],[0,-0.14,0.56,0.065,0]]
+          : kind==='cache' ? [[0,0,0.48,0.1,0]]
+          : kind==='event' ? [[-0.16,0,0.4,0.08,-0.6],[0.16,0,0.4,0.08,0.6]]
+          : kind==='response' ? [[0,0.11,0.4,0.1,0.68],[0,-0.11,0.4,0.1,-0.68]]
+          : kind==='error' ? [[0,0,0.56,0.1,0.79],[0,0,0.56,0.1,-0.79]]
+          : [[0,0.1,0.54,0.08,0],[-0.08,-0.1,0.38,0.08,0]];
+        return (
+          <group key={i}>
+            {(item.a.to || item.a.from) && (
+              <mesh
+                ref={(el) => {
+                  item.ring = el;
+                }}
+                rotation={[-Math.PI / 2, 0, 0]}
+              >
+                <ringGeometry args={[0.94, 1, 48]} />
+                <meshBasicMaterial transparent color={color} depthWrite={false} side={THREE.DoubleSide} />
+              </mesh>
+            )}
+            {item.path && (
+              <>
+                {!reduced &&
+                  [0, 1, 2, 3].map((j) => (
+                    <mesh
+                      key={j}
+                      ref={(el) => {
+                        if (el) item.trail[j] = el;
+                      }}
+                      renderOrder={8}
+                    >
+                      <cylinderGeometry args={[1, 0.76, 1, 8]} />
+                      <meshBasicMaterial color={color} depthTest={false} transparent opacity={0.78 - j * 0.17} />
+                    </mesh>
+                  ))}
+                <group
+                  ref={(el) => {
+                    item.packet = el;
+                  }}
+                  onClick={(e: ThreeEvent<MouseEvent>) => {
+                    e.stopPropagation();
+                    playback.inspect(item.a);
+                  }}
+                  onPointerOver={(e) => {
+                    e.stopPropagation();
+                    if (item.a.element) item.a.element.dataset.hover = 'true';
+                  }}
+                  onPointerOut={() => {
+                    if (item.a.element) delete item.a.element.dataset.hover;
+                  }}
+                >
+                  <mesh geometry={shape} scale={1.14} renderOrder={9}>
+                    <meshBasicMaterial color="#ffffff" depthTest={false} depthWrite={false} />
+                  </mesh>
+                  <mesh geometry={shape} renderOrder={10}>
+                    {c.look.lit ? (
+                      <meshStandardMaterial roughness={0.62} color={color} depthTest={false} depthWrite={false} />
+                    ) : (
+                      <meshBasicMaterial color={color} depthTest={false} depthWrite={false} />
+                    )}
+                  </mesh>
+                  {marks.map(([x,y,w,h,angle],k) => (
+                    <mesh key={k} position={[x,y,kind==='query'?0.5:0.365]} rotation={[0,0,angle]} renderOrder={11}>
+                      <boxGeometry args={[w,h,0.02]} />
+                      <meshBasicMaterial color="white" depthTest={false} depthWrite={false} />
+                    </mesh>
+                  ))}
+                </group>
+              </>
+            )}
+          </group>
+        );
+      })}
+    </>
+  );
 }

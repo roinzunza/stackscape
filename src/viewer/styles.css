@@ -290,3 +290,125 @@ kbd { font: 500 11px var(--f-mono); color: var(--muted); border: 1px solid var(-
   .lbl.tab { font-size: 10.5px; padding: 3px 8px 4px 7px; }
 }
 @media (prefers-reduced-motion: reduce) { .lbl, .lbl.island i, .lbl.tab { transition: none; } }
+
+/* Execution playback uses the same inspector footprint in both camera modes. */
+.explorer { overflow-wrap: anywhere; font-size: 13px; }
+.explorer .insp-b { gap: 12px; }
+.flow-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.explorer select { color: var(--ink); background: var(--panel-2); font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px; max-width: 100%; }
+.explorer section > select, .explorer input { width: 100%; margin: 6px 0 0; accent-color: var(--accent); }
+.explorer .seg button { padding: 6px 8px; }
+.explorer button:disabled { opacity: .4; cursor: default; }
+.flow-list { max-height: 22vh; overflow: auto; border-block: 1px solid var(--line); padding: 6px 0; }
+.flow-list button { display: flex; text-align: left; gap: 8px; align-items: center; width: 100%; border: none; border-radius: 8px; padding: 6px; cursor: pointer; background: transparent; }
+.flow-list button:hover { background: var(--panel-2); }
+.flow-list button[aria-current] { background: var(--sel); color: var(--accent); font-weight: 700; }
+.flow-list span, .flow-list small { font: 11px var(--f-mono); color: var(--muted); }
+.flow-list small { margin-left: auto; }
+.explorer dl > div { display: flex; gap: 8px; }
+.explorer dt { min-width: 30%; color: var(--muted); }
+.explorer dd { margin: 0; font-family: var(--f-mono); font-size: 12px; }
+.explorer pre { padding: 8px; background: var(--panel-2); white-space: pre-wrap; border-radius: 8px; }
+.explorer summary { cursor: pointer; padding: 5px 0; color: var(--accent); font-weight: 600; }
+@media (max-width: 520px) { .top .seg button { padding-inline: 6px; } }
+.flow-list button.field-hit { box-shadow: inset 3px 0 var(--data); }
+.mapping { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; width: 100%; background: var(--panel-2); border: 0; border-radius: 6px; padding: 6px; text-align: left; cursor: pointer; }
+.mapping small { color: var(--muted); }
+.sequence { overflow: auto; max-height: 38vh; margin-top: 10px; background: var(--panel-2); border-radius: 8px; }
+.sequence text { fill: var(--ink); font: 11px var(--f-mono); }
+
+/* The flow deck occupies only the free part of the map. */
+.flow-workspace { position: fixed; top: 64px; bottom: 12px; pointer-events: none; z-index: 4; font-size: 13px; }
+.flow-head,.flow-dock { pointer-events: auto; width: min(100%, 662px); margin: auto; padding: 7px 10px; }
+.flow-head,.flow-controls,.flow-status,.packet-card header { display: flex; align-items: center; gap: 5px; }
+.flow-workspace button,.flow-workspace select,.flow-workspace summary { cursor: pointer; }
+.flow-head button,.flow-dock button,.packet-card header button,.flow-head summary,.flow-workspace select { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--muted); border: none; background: none; border-radius: 8px; white-space: nowrap; }
+.flow-workspace select { background: var(--panel-2); color: var(--ink); font-family: var(--f-ui); min-width: 0; }
+.flow-head > select { flex: 1; font-size: 13px; }
+.flow-head summary::-webkit-details-marker { display: none; }
+.flow-head summary::after { content: '⌄'; }
+.flow-workspace button:hover,.flow-head summary:hover { background: var(--panel-2); color: var(--ink); }
+.flow-workspace button[aria-pressed=true] { background: var(--sel); color: var(--accent); }
+.flow-workspace button:disabled { opacity: .45; cursor: default; }
+.flow-badge { padding: 0 4px; font-weight: 700; color: var(--accent); }
+.flow-options { position: relative; }
+.flow-options div { position: absolute; top: 36px; right: 0; width: 242px; padding: 10px; max-height: 48vh; overflow: auto; z-index: 8; }
+.flow-options label { display: block; margin: 5px; overflow-wrap: anywhere; }
+.flow-options select { width: 100%; margin: 5px 0; }
+.flow-head { position: relative; z-index: 3; }
+.flow-dock { position: absolute; bottom: 0; left: 0; right: 0; padding: 10px 14px; z-index: 2; }
+.flow-status { padding: 0 3px; }
+.flow-status strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.flow-status i,.packet-card header i { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 3px; margin-right: 7px; background: var(--tone); }
+.flow-status small,.flow-controls small,.packet-card small { color: var(--muted); white-space: nowrap; font-size: 12px; }
+.flow-controls small { font: 11px var(--f-mono); }
+.flow-controls .run,.flow-controls .run:hover { background: var(--accent); color: var(--panel); border-radius: 50%; width: 36px; height: 36px; flex: none; }
+.flow-controls .run:hover { filter: brightness(1.08); }
+.flow-controls { margin-top: 5px; }
+.flow-track { flex: 1; min-width: 30px; margin: 0 8px; }
+.flow-track input { display: block; margin: 0; width: 100%; accent-color: var(--accent); cursor: pointer; }
+.flow-track div { display: flex; gap: 2px; }
+.flow-track button { flex: 1; min-width: 0; padding: 0; height: 4px; margin-top: 4px; background: var(--line); }
+.flow-track button[aria-current],.flow-track button:hover { background: var(--accent); }
+.flow-workspace .insp { pointer-events: auto; }
+.flow-workspace .insp .flow-list { min-height: 110px; }
+.flow-callout { position: fixed; inset: 0; pointer-events: none; visibility: hidden; }
+.flow-callout .leader { position: absolute; left: 0; top: 0; width: 1px; height: 1.5px; background: var(--tone); opacity: .8; transform-origin: left; }
+.packet-card { position: absolute; left: 0; top: 0; width: min(242px, 85vw); padding: 10px 12px; pointer-events: auto; overflow-wrap: anywhere; border-radius: 13px; max-height: min(var(--available, 32vh), 32vh, 250px); overflow: auto; box-shadow: var(--shadow),0 5px 16px #17142c12; }
+.packet-card.expanded { width: min(300px,85vw); max-height: min(var(--available, 42vh), 42vh, 350px); }
+.packet-card header { gap: 0; }
+.packet-card header button { padding: 3px; }
+.packet-card header .preview-title { flex: 1; min-width: 0; font-size: 13px; color: var(--ink); text-align: left; justify-content: start; padding: 0; white-space: normal; line-height: 1.2; font-weight: 700; gap: 0; }
+.packet-card .packet-location,.packet-card .param { color: var(--muted); font-size: 11.5px; margin: 3px 0; }
+.packet-card pre { margin: 6px 0 3px; border-radius: 7px; padding: 7px; background: var(--panel-2); color: var(--ink); font: 11px/1.45 var(--f-mono); white-space: pre-wrap; }
+.packet-card:not(.expanded) pre { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.packet-card footer { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--line); }
+.packet-card footer a { color: var(--accent); }
+.packet-card footer button { float: right; }
+.packet-card:hover,.flow-callout[data-hover] .packet-card { border-color: var(--tone); }
+.packet-card small { font-size: 11px; }
+.field-map button { display: flex; justify-content: space-between; align-items: center; gap: 5px; text-align: left; width: 100%; background: var(--panel-2); border: 0; border-radius: 6px; padding: 6px; margin-top: 5px; }
+.field-map code { font-size: 11px; }
+.field-map small { color: var(--accent); }
+.field-map .removed { color: var(--hook); }
+.field-map .added { color: var(--data); }
+@media (max-width: 1010px),(min-width:1100px) and (max-width:1330px) {
+  .flow-head button span { display:none; }
+  .flow-controls button { padding: 5px; }
+}
+@media (max-width:760px) {
+  .flow-workspace .insp { bottom: 110px; max-height: 30vh; }
+  .flow-head,.flow-dock { padding: 6px; }
+  .flow-badge,.flow-status small { display: none; }
+  .flow-head,.flow-controls { gap: 1px; }
+  .flow-track { margin: 0 4px; }
+  .flow-controls button { padding: 4px; }
+  .flow-controls .run { width: 28px; height: 28px; }
+  .flow-options div { left: -110px; right: auto; }
+}
+.packet-card .hover-source { display: none; white-space: normal; margin-top: 5px; }
+.flow-callout[data-hover] .hover-source { display: block; }
+
+.workbench { position:fixed; top:64px; left:12px; bottom:12px; width:min(268px, 90vw); z-index:6; pointer-events:auto; overflow:auto; padding:16px; font:13px/1.45 var(--f-ui); overflow-wrap:anywhere; }
+.workbench > * + * { margin-top:12px; }
+.workbench section,.workbench details { border-top:1px solid var(--line); padding-top:12px; }
+.workbench h2 { font-size:13px; margin:0 0 9px; }
+.workbench .seg button { font-size:12px; padding:6px; }
+.workbench small { display:block; color:var(--muted); font-size:12px; margin:4px 0 8px; }
+.workbench summary,.workbench button { cursor:pointer; }
+.workbench summary { font-weight:600; }
+.workbench pre { white-space:pre-wrap; font-size:11px; }
+.workbench label { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0; }
+.workbench select,.workbench input:not([type=checkbox]) { background:var(--panel-2); color:var(--ink); border:1px solid var(--line); border-radius:8px; padding:7px; width:100%; min-width:0; font:inherit; }
+.workbench input[type=checkbox] { accent-color:var(--accent); }
+.workbench .chip { margin:5px 4px 0 0; }
+.workbench .action,.workbench .result { display:block; width:100%; text-align:left; background:var(--sel); color:var(--accent); padding:8px; border-radius:8px; border:none; font-weight:600; margin:6px 0; }
+.workbench .result small { font-weight:400; margin-bottom:0; }
+.workbench .result:hover { background:var(--panel-2); }
+.mini { position:fixed; left:var(--map-left,12px); bottom:124px; width:136px; z-index:4; pointer-events:auto; }
+.mini circle { cursor:pointer; }
+.mini circle:hover { fill:var(--accent); }
+@media(max-width:760px){.flow-head > button {padding:6px 4px}.flow-head .flow-badge {display:none}}
+.flow-callout:not([data-phase="received"]) .arrival { display:none; } .packet-card .arrival { color:var(--tone); }
+.workbench label input:not([type=checkbox]) { width:55%; }
+.flow-status .active-field { display:block; max-width:43%; overflow:hidden; text-overflow:ellipsis; }

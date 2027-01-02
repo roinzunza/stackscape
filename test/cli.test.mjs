@@ -87,3 +87,17 @@ test('refuses to overwrite a symlink target', { skip: process.platform === 'win3
   assert.match(run([dir, '-o', link], 1).stderr, /regular output file/);
   assert.equal(readFileSync(target, 'utf8'), 'keep');
 });
+
+test('replay opens Flow Explorer with sanitized metadata and validates options', t=>{
+  const dir=folder(t), file=join(dir,'trace.json'), out=join(dir,'map.html'), json=join(dir,'map.json');
+  writeFileSync(file,JSON.stringify({resourceSpans:[{scopeSpans:[{spans:[{
+    traceId:'a'.repeat(32),spanId:'b'.repeat(16),name:'work',startTimeUnixNano:'1',endTimeUnixNano:'2',
+    attributes:[{key:'http.request.body',value:{stringValue:'privateValue'}}]
+  }]}]}]}));
+  run(['test/fixtures/flows','--replay',file,'--retention','1','-o',out,'--json',json]);
+  assert.equal(JSON.parse(readFileSync(json)).system.nodes[0].provenance,'observed');
+  assert.match(readFileSync(out,'utf8'),/"flows":true/);
+  assert.doesNotMatch(readFileSync(json,'utf8'),/privateValue/);
+  assert.match(run(['--live','--replay',file],1).stderr,/either/);
+  assert.match(run(['--live','--retention','0'],1).stderr,/5000/);
+});

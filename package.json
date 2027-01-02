@@ -52,12 +52,14 @@
     "prepare": "npm run build",
     "prepublishOnly": "npm run lint && npm run typecheck && npm test && npm run test:pack",
     "gif": "npm run build && node scripts/readme-gif/record.mjs scripts/readme-gif/acme.json docs/demo.gif",
-    "test": "node --import tsx --test test/scanner.test.mjs test/cli.test.mjs",
+    "test": "node --import tsx --test test/scanner.test.mjs test/cli.test.mjs test/system.test.mjs",
     "coverage": "c8 --all --include=\"src/**/*.ts\" --include=\"src/**/*.tsx\" --reporter=text --reporter=lcov npm test",
     "lint": "oxlint --deny-warnings -A no-useless-escape -A unicorn/no-useless-spread -A unicorn/no-useless-fallback-in-spread -A unicorn/prefer-string-starts-ends-with src scripts test vite.config.ts",
     "test:pack": "node scripts/test-pack.mjs"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.9",
+    "@babel/types": "7.29.8",
     "@fontsource/fredoka": "^5.3.0",
     "@fontsource/instrument-sans": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",

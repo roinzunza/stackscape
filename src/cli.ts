@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ArchGraph } from './shared/graph.ts';
 import { KIND_LABEL, isGraph, repositoryUrl } from './shared/graph.ts';
+import { receiver, replay } from './scanner/traces.ts';
 import { scan } from './scanner/scan.ts';
 import { diff } from './scanner/diff.ts';
 
@@ -34,6 +35,10 @@ ${bold('Usage')}
 ${bold('Options')}
   -o, --out <file>      where to write the map (default: a temp file, opened in your browser)
   --json <file>         also save the raw graph (for diff / CI)
+  --live                serve the map and receive OTLP HTTP JSON on 127.0.0.1:4318
+  --replay <file>       include recorded OTLP JSON spans in the map (1 MiB max)
+  --retention <count>   retain the latest 1–5000 spans (default 500)
+  --flows               open Flow Explorer after scanning
   --no-open             don't open the browser
   --name <name>         title for the map (default: folder name)
   --look <look>         clay (default), or the preview looks minimal / bauhaus
@@ -53,7 +58,7 @@ ${bold('Examples')}
 const LOOKS = ['clay', 'minimal', 'bauhaus'] as const;
 type Look = typeof LOOKS[number];
 
-interface Opts { out?: string; json?: string; open: boolean; name?: string; look?: Look; 'repo-url'?: string; ref?: string; ai: boolean; quiet: boolean; help: boolean; version: boolean }
+interface Opts { live?:boolean; replay?:string; retention?:number; flows?: boolean; out?: string; json?: string; open: boolean; name?: string; look?: Look; 'repo-url'?: string; ref?: string; ai: boolean; quiet: boolean; help: boolean; version: boolean }
 function parseArgs(argv: string[]) {
   const pos: string[] = [];
   const o: Opts = { open: true, ai: false, quiet: false, help: false, version: false };
@@ -61,6 +66,10 @@ function parseArgs(argv: string[]) {
     const a = argv[i];
     const val = () => { const v = argv[++i]; if (!v || v.startsWith('-')) throw new Error(`${a} needs a value`); return v; };
     if (a === '-o' || a === '--out') o.out = val();
+    else if (a === '--live') o.live=true;
+    else if (a === '--replay') o.replay=val();
+    else if (a === '--retention') o.retention=Number(val());
+    else if (a === '--flows') o.flows = true;
     else if (a === '--json') o.json = val();
     else if (a === '--name') o.name = val();
     else if (a === '--look') {
@@ -93,7 +102,7 @@ function gitInfo(dir: string): { url?: string; ref?: string } {
 }
 
 /** Viewer settings embedded next to the graph (the graph schema stays untouched). */
-export interface ViewerOptions { look?: Look }
+export interface ViewerOptions { flows?: boolean; look?: Look }
 
 const scriptJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, ch => '\\u' + ch.charCodeAt(0).toString(16));
 
@@ -157,7 +166,10 @@ async function main() {
   if (o.version) { console.log(VERSION); return; }
   if (o.help || cmd === 'help') { console.log(HELP); return; }
 
+  if (o.live && o.replay) throw new Error('Choose either --live or --replay');
+  if (o.retention !== undefined && (!Number.isInteger(o.retention) || o.retention<1 || o.retention>5000 || !(o.live || o.replay))) throw new Error('--retention requires --live or --replay and 1 to 5000 spans');
   if (cmd === 'diff') {
+    if (o.live || o.replay || o.flows) throw new Error('Flow options require scan or render');
     if (pos.length !== 2) throw new Error('Usage: stackscape diff <before.json> <after.json>');
     const [a, b] = await Promise.all(pos.map(readGraph));
     console.log(diff(a, b).markdown);
@@ -185,17 +197,36 @@ async function main() {
         'docker-compose, Kubernetes, Terraform and deploy configs. Is this the right folder?'));
     }
   }
+  const limit = o.retention ?? 500;
+  if (o.replay) {
+    if ([o.json,o.out].some(f=>f && path.resolve(f)===path.resolve(o.replay!))) throw new Error('Choose an output path different from the trace file');
+    const spans = await replay(o.replay,graph,limit);
+    graph.system = { nodes:[...spans.nodes,...graph.system?.nodes ?? []], edges:[...spans.edges,...graph.system?.edges ?? []], limited:graph.system?.limited };
+  }
   if (o.json && o.out && path.relative(o.json, o.out) === '') throw new Error('--out and --json need different paths');
   if (o.json) await save(o.json, JSON.stringify(graph, null, 2));
   const slug = graph.repo.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'repo';
   const temp = o.out ? undefined : await mkdtemp(path.join(os.tmpdir(), 'stackscape-'));
   const out = path.resolve(o.out ?? path.join(temp!, `${slug.slice(0, 100)}.html`));
-  try { await renderHtml(graph, out, { look: o.look }); }
+  try { await renderHtml(graph, out, { look: o.look, flows: o.flows || o.live || !!o.replay }); }
   catch (err) {
     if (temp) await rm(temp, { recursive: true, force: true });
     throw err;
   }
 
+  if (o.live) {
+    const html = (await readFile(out,'utf8')).replace("connect-src 'none'", "connect-src 'self'").replace('<head>','<head><meta name="stackscape-live" content="1">');
+    const server = receiver(graph,html,limit);
+    await new Promise<void>((resolve,reject)=>{
+      server.once('error',reject);
+      server.listen(4318,'127.0.0.1',resolve);
+    });
+    const url='http://127.0.0.1:4318/';
+    console.log(url);
+    log('Listening for OTLP JSON at '+url+'v1/traces · Ctrl-C to stop');
+    if (o.open && !process.env.CI) openInBrowser(url);
+    return;
+  }
   if (o.quiet) { console.log(out); }
   else {
     log(summary(graph));

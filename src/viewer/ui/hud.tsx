@@ -4,6 +4,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import type { ArchGraph, NodeKind } from '../../shared/graph.ts';
 import { KIND_LABEL } from '../../shared/graph.ts';
 import type { View } from '../model/view.ts';
+import {Architecture,Minimap} from './architecture.tsx';
+import { Explorer } from './explorer.tsx';
 import { Inspector } from './inspector.tsx';
 import { GroupByBar, Outline } from './outline.tsx';
 import { I, Icon, KindDot, relTime, select, useDismiss, useWindowSize } from './parts.tsx';
@@ -14,40 +16,51 @@ export const BP = { outline: 1100, sheet: 760 };
 const KIND_ORDER: NodeKind[] = ['client', 'edge', 'service', 'worker', 'function', 'database', 'cache', 'queue', 'storage', 'external', 'pipeline'];
 
 export function HUD({ graph, view }: { graph: ArchGraph; view: View }) {
+  const explorer = useUI(s => s.explorer);
+  const panel = useUI(s=>s.flowPanel);
   const { w, h } = useWindowSize();
-  const outlineOpen = useUI(s => s.outlineOpen);
+  const minimap=useUI(s=>s.minimap);
+  const tool=useUI(s=>s.tool);
+  const outlineOpen = useUI(s => s.outlineOpen)&&!tool;
   const wide = w >= BP.outline, phone = w < BP.sheet;
   // crossing a breakpoint resets the outline: docked if wide, else a closed drawer
   const lastWide = useRef(wide);
   useEffect(() => { if (lastWide.current !== wide) { ui.set({ outlineOpen: wide }); lastWide.current = wide; } }, [wide]);
   useEffect(() => {
-    const insets = { l: wide && outlineOpen ? 268 + 24 : 0, r: phone ? 0 : 336 + 24, t: 64, b: phone ? Math.round(h * 0.42) + 12 : 0 };
+    const inspector = !explorer || panel;
+    const insets = { l: wide && (outlineOpen||tool) ? 268 + 24 : 0, r: phone || !inspector ? 0 : 336 + 24,
+      t: explorer ? 116 : 64, b: (phone && inspector ? Math.round(h * (explorer ? 0.30 : 0.42)) + 12 : 0) + (explorer ? 114 : 0) };
     const cur = ui.get().insets;
     if (cur.l !== insets.l || cur.r !== insets.r || cur.t !== insets.t || cur.b !== insets.b) ui.set({ insets });
-  }, [w, h, wide, phone, outlineOpen]);
+  }, [w, h, wide, phone, tool, outlineOpen, panel, explorer]);
   return <>
     <TopBar graph={graph} view={view} wide={wide} phone={phone} />
     <AnimatePresence>{outlineOpen && <Outline key="outline" graph={graph} view={view} drawer={!wide} />}</AnimatePresence>
     {!wide && outlineOpen && <div className="scrim" onClick={() => ui.set({ outlineOpen: false })} />}
-    <Inspector graph={graph} view={view} sheet={phone} />
+    {explorer ? <Explorer graph={graph} view={view} sheet={phone} /> : <Inspector graph={graph} view={view} sheet={phone} />}
+    {(tool==='service'||tool==='ask')&&<Architecture key={tool} graph={graph} inside={tool==='service'}/>}
+    {minimap&&!phone&&<Minimap view={view}/>}
     <TraceBanner view={view} />
-    {!phone && <Hint />}
+    {!phone && !explorer && <Hint />}
   </>;
 }
 
 // ---------------- top bar
 function TopBar({ graph, view, wide, phone }: { graph: ArchGraph; view: View; wide: boolean; phone: boolean }) {
+  const explorer = useUI(s => s.explorer);
   const mode = useUI(s => s.view), outlineOpen = useUI(s => s.outlineOpen);
   const scanned = relTime(graph.scannedAt), ref = graph.repo.ref;
   return <header className="top">
     <div className="proj surface">
-      {(!wide || !outlineOpen) && <button className="iconbtn" aria-label="Show the stack outline" title="Stack outline" onClick={() => ui.set({ outlineOpen: true })}><Icon d={I.outline} size={16} /></button>}
+      {(!wide || !outlineOpen) && <button className="iconbtn" aria-label="Show the stack outline" title="Stack outline" onClick={() => ui.set({ tool:null,outlineOpen: true })}><Icon d={I.outline} size={16} /></button>}
       <div className="mark" aria-hidden>{(graph.repo.name[0] ?? 's').toLowerCase()}</div>
       <div className="proj-t"><b>{graph.repo.name}</b>{!phone && (scanned || ref) && <span>{[scanned && `scanned ${scanned}`, ref].filter(Boolean).join(' · ')}</span>}</div>
     </div>
     <Search graph={graph} view={view} compact={phone} />
     <div className="seg surface" role="group" aria-label="View">
+      {!phone&&<button title="Architecture questions" onClick={()=>ui.set({tool:'ask',explorer:false,spot:null,selected:null,path:null})}>Ask</button>}
       {(['3d', '2d'] as const).map(m => <button key={m} aria-pressed={mode === m} onClick={() => ui.set({ view: m })}>{m.toUpperCase()}</button>)}
+      {(explorer || document.querySelector('meta[name="stackscape-live"]') || graph.system?.nodes.some(n => n.entry)) && <button aria-pressed={explorer} onClick={() => ui.set({ tool:null,spot:null,explorer: !explorer, selected:null, path:null, traceMode:false })}>Flows</button>}
     </div>
     {SHOW_LOOKS && !phone && <LookMenu />}
     <SchemeToggle />
@@ -114,6 +127,7 @@ function LookMenu() {
 function ViewMenu({ graph, view }: { graph: ArchGraph; view: View }) {
   const [open, setOpen] = useState(false), ref = useRef<HTMLDivElement>(null);
   useDismiss(open, () => setOpen(false), ref);
+  const minimap=useUI(s=>s.minimap);
   const flow = useUI(s => s.flow), low = useUI(s => s.lowConfidence), deploy = useUI(s => s.showDeploy), hidden = useUI(s => s.hiddenKinds), collapsed = useUI(s => s.collapsed);
   const counts = useMemo(() => graph.nodes.reduce<Record<string, number>>((m, n) => ((m[n.kind] = (m[n.kind] ?? 0) + 1), m), {}), [graph]);
   const kinds = KIND_ORDER.filter(k => counts[k] && k !== 'pipeline');
@@ -121,6 +135,11 @@ function ViewMenu({ graph, view }: { graph: ArchGraph; view: View }) {
   return <div className="menu" ref={ref}>
     <button className="look surface" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} title="View options"><Icon d={I.sliders} size={15} /><span className="hide-sm">View</span></button>
     {open && <div className="pop surface wide" role="menu">
+      <div className="pop-row">
+      <button className="link" onClick={()=>{ui.set({tool:'ask',explorer:false,selected:null,path:null});setOpen(false)}}>Ask the graph</button>
+      {document.fullscreenEnabled&&<button className="link" onClick={()=>{setOpen(false); void (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{})}}>{document.fullscreenElement?'Exit fullscreen':'Fullscreen'}</button>}
+      </div>
+      <Switch label="Minimap" on={minimap} set={v=>ui.set({minimap:v})}/>
       <Switch label="Animate request flow" on={flow} set={v => ui.set({ flow: v })} />
       <Switch label="Low-confidence links" on={low} set={v => ui.set({ lowConfidence: v })} />
       {counts.pipeline ? <Switch label="CI/CD deploys" on={deploy} set={v => ui.set({ showDeploy: v })} /> : null}

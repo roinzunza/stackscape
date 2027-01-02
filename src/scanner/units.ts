@@ -202,17 +202,28 @@ const ENV_FILE = /^\.env\.(example|sample|template|defaults|dist|development|loc
 // never read values from real secret files, even if present
 const SECRET_FILE = /^\.env(\.local|\.production|\.development\.local)?$|^Secrets\.xcconfig$|secrets?\.(json|ya?ml)$/i;
 
-export async function scanSources(ctx: Ctx) {
+export async function scanSources(ctx: Ctx, detect?: (file: string, lines: string[], owner?: string) => void) {
   const { fs } = ctx;
   const dirs = ctx.units.map(u => u.dir).sort((a, b) => b.length - a.length);
   const owner = (f: string) => {
     for (const d of dirs) if (d === '' || f.startsWith(d + '/')) return ctx.unitByDir(d);
     return undefined;
   };
+  if (detect) {
+    const contracts = fs.files.filter(f => /\.(?:proto|graphql|gql)$|(?:^|\/)(?:openapi|swagger)\.json$/.test(f)
+      && !/(^|\/)(tests?|fixtures?)\//.test(f));
+    await pool(contracts, 8, async f => {
+      const u = owner(f);
+      detect(f, await fs.lines(f, false), u?.role === 'library' ? undefined : u?.id);
+    });
+  }
   const code = fs.files.filter(f => CODE_EXT.has(path.posix.extname(f)) && !/(\.test|\.spec|\.stories|\.d)\.[jt]sx?$|(^|\/)(tests?|__tests__|__mocks__|e2e|cypress|fixtures?)\//.test(f));
   await pool(code, 32, async f => {
-    const u = owner(f); if (!u) return;
+    const u = owner(f);
+    if (!u && !detect) return;
     const ls = await fs.lines(f, false);
+    detect?.(f, ls, u?.role === 'library' ? undefined : u?.id);
+    if (!u) return;
     for (let i = 0; i < ls.length; i++) {
       const l = ls[i];
       if (l.length > 2000 || COMMENT.test(l)) continue;

@@ -1,5 +1,7 @@
 # Using stackscape
 
+For the timeline, schema examples, exports and optional trace receiver, see [Flow Explorer](flows.md).
+
 ## Commands
 
 | Command | What it does |

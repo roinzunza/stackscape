@@ -39,6 +39,7 @@ export function toggleCollapse(gid: string) {
 // ---------------- focus: any focus fades the bundle pipes and shows the real edges that belong to it
 function useFocus(view: View, nbrs: Map<string, Set<string>>, info: ViewInfo): Focus {
   const selected = useUI(s => s.selected), hovered = useUI(s => s.hovered), path = useUI(s => s.path), search = useUI(s => s.search), hoverGroup = useUI(s => s.hoverGroup);
+  const playback = useUI(s => s.playback);
   const spot = useUI(s => s.spot), hoverSpot = useUI(s => s.hoverSpot);
   return useMemo(() => {
     // hover beats selection, then groups, then spots
@@ -58,7 +59,7 @@ function useFocus(view: View, nbrs: Map<string, Set<string>>, info: ViewInfo): F
       set = new Set([active, ...(nbrs.get(active) ?? [])]); hot = e => e.from === active || e.to === active;
     } else {
       // a folded group's members map onto its cluster
-      const sp = hoverSpot ?? spot;
+      const sp = hoverSpot ?? (playback?.spot.nodes.length ? playback.spot : spot);
       if (sp) {
         const shown = (id: string) => (view.index.has(id) ? id : view.nodes.find(n => n.members?.includes(id))?.id);
         const es = new Set(sp.edges);
@@ -78,7 +79,7 @@ function useFocus(view: View, nbrs: Map<string, Set<string>>, info: ViewInfo): F
     const fs = set as Set<string> | null;
     const groups = fs ? new Set(view.nodes.filter(n => fs.has(n.id)).map(n => n.group)) : null;
     return { nodeDim, edgeState, active: !!set, set, groups };
-  }, [view, nbrs, info, selected, hovered, path, search, hoverGroup, spot, hoverSpot]);
+  }, [view, nbrs, info, selected, hovered, path, search, hoverGroup, spot, hoverSpot, playback]);
 }
 
 // ---------------- per-frame node state
@@ -92,11 +93,16 @@ function Animator({ c, reduced }: { c: Ctx; reduced: boolean }) {
     U.uFade.value = tr.enter ? Math.min(1, Math.max(0, p * 1.4 - 0.4)) : 1;
     U.uTime.value += Math.min(dt, 0.05) * (reduced ? 0.05 : 1);
     const ps = pointScale(state.camera, state.gl.domElement.height); U.uPx.value = ps.px; U.uOrtho.value = ps.ortho;
-    const { selected: sel, hovered: hov } = ui.get();
+    const { selected: sel, hovered: hov, playback } = ui.get();
+    const active = reduced ? undefined : playback?.anchors.filter(a=>!a.pinned);
     for (let i = 0; i < view.nodes.length; i++) {
       const n = view.nodes[i], q = at(tr, n.id, p)!;
       frame.pos[i * 3] = q[0]; frame.pos[i * 3 + 1] = look.nodeY; frame.pos[i * 3 + 2] = q[2];
       let target = n.id === hov ? 1.1 : n.id === sel ? 1.06 : 1;
+      if (playback && active?.some(a=>(a.to ?? a.from)===n.id)) {
+        const t=playback.clock.t;
+        target+=0.11*Math.sin(Math.PI*(active.some(a=>a.to===n.id&&a.transfer.edge)?Math.max(0,(t-0.72)/0.28):t));
+      }
       if (tr.appear.has(n.id)) target *= Math.max(0, Math.min(1.12, p * 1.35 - (n.tier / 4) * 0.35));
       anim[i] += (target - anim[i]) * Math.min(1, dt * 12);
       frame.scale[i] = info.size[i] * anim[i];
@@ -130,7 +136,8 @@ function Picker({ c }: { c: Ctx }) {
     onPointerMove={(e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); const id = view.nodes[e.instanceId!]?.id; if (id && ui.get().hovered !== id) { ui.set({ hovered: id }); document.body.style.cursor = 'pointer'; } }}
     onPointerOut={() => { ui.set({ hovered: null }); document.body.style.cursor = ''; }}
     onClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); const id = view.nodes[e.instanceId!]?.id; if (id) pick(id, view); }}
-    onDoubleClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); const nd = view.nodes[e.instanceId!]; if (nd?.members) toggleCollapse(nd.group); }} />;
+    onDoubleClick={(e: ThreeEvent<MouseEvent>) => { e.stopPropagation(); const nd = view.nodes[e.instanceId!]; if (nd?.members) toggleCollapse(nd.group);
+      else if(nd)ui.set(s=>({selected:nd.id,tool:'service',serviceId:nd.id,focusTick:s.focusTick+1})); }} />;
 }
 
 // ---------------- labels: DOM overlay, moved per frame by a projector inside the canvas
@@ -208,6 +215,7 @@ function LabelProjector({ c, nbrs, reg }: { c: Ctx; nbrs: Map<string, Set<string
     const p = c.tr.progress.get(), { pos, scale } = c.frame;
     const below = c.look.id === 'bauhaus';
     const placed: number[] = [];
+    c.obstacles.length=0;
     // floor lettering shows when names are big on screen; tabs hand over to it only when zoomed far out
     const ortho = (camera as THREE.OrthographicCamera).isOrthographicCamera, zoom = camera.zoom, flat = ui.get().view === '2d';
     const ss = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -271,6 +279,7 @@ function LabelProjector({ c, nbrs, reg }: { c: Ctx; nbrs: Map<string, Set<string
             if (!ok) vis = false; else { dx = ok[0]; dy = ok[1]; x0 += dx; y0 += dy; }
           }
         }
+        if(vis && ui.get().playback && c.obstacles.length<80) c.obstacles.push({x:x0,y:y0,w:wh[0],h:wh[1]});
         if (vis) { placed.push(x0, y0, x0 + wh[0], y0 + wh[1]); if (tab) tabEnd = placed.length; }
       }
       el.style.display = vis ? '' : 'none';
@@ -308,8 +317,15 @@ function CameraRig({ view, look, far }: { view: View; look: LookDef; far: number
       controls.update();
     } });
   };
-  const fitPose = () => {
-    const b = view.bounds, dir = viewDir(look, mode);
+  const frame = useUI(s=>s.playback?.frame);
+  const fitPose = (preserveAngle=false) => {
+    const ids:string[]=frame ? JSON.parse(frame) : [];
+    const points=ids.flatMap(id=>view.pos.has(id)?[view.pos.get(id)!]:[]);
+    const b=points.length ? {
+      x0:Math.min(...points.map(p=>p[0]))-3,x1:Math.max(...points.map(p=>p[0]))+3,
+      z0:Math.min(...points.map(p=>p[2]))-3,z1:Math.max(...points.map(p=>p[2]))+3,
+    } : view.bounds;
+    const dir = preserveAngle && mode==='3d' && controls ? camera.position.clone().sub(controls.target).normalize() : viewDir(look, mode);
     const basis = new THREE.Matrix4().lookAt(dir, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
     const right = new THREE.Vector3().setFromMatrixColumn(basis, 0), up = new THREE.Vector3().setFromMatrixColumn(basis, 1);
     const c = new THREE.Vector3((b.x0 + b.x1) / 2, 0.5, (b.z0 + b.z1) / 2);
@@ -321,7 +337,7 @@ function CameraRig({ view, look, far }: { view: View; look: LookDef; far: number
     const target = c.clone().addScaledVector(right, (x0 + x1) / 2).addScaledVector(up, (y0 + y1) / 2);
     // fit the free area between panels; the view offset below centers it there
     const W = size.width, H = size.height, fw = Math.max(80, W - insets.l - insets.r - 32), fh = Math.max(80, H - insets.t - insets.b - 32);
-    const ew = x1 - x0 + 4, eh = y1 - y0 + 4;
+    const ew = Math.max(points.length?22:0,x1 - x0 + 4), eh = Math.max(points.length?17:0,y1 - y0 + 4);
     if (ortho) return { pos: target.clone().addScaledVector(dir, ORTHO_DIST), target, zoom: Math.min(fw / ew, fh / eh) };
     const vf = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov), hf = 2 * Math.atan(Math.tan(vf / 2) * (W / H));
     const dist = Math.max(ew / 2 / Math.tan(hf / 2) * (W / fw), eh / 2 / Math.tan(vf / 2) * (H / fh)) * 1.04;
@@ -350,6 +366,16 @@ function CameraRig({ view, look, far }: { view: View; look: LookDef; far: number
   }, [camera, controls, look]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (controls) controls.enableRotate = mode === '3d'; }, [mode, controls]);
   useEffect(() => { if (keep.current) fit(); }, [mode, fitTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{
+    if (frame && controls) {const f=fitPose(!!keep.current);fly(f.pos,f.target,f.zoom);}
+    if (frame==='') anim.current?.stop();
+  },[frame]);
+  useEffect(()=>{
+    const cancel=()=>anim.current?.stop();
+    const orbit=controls as unknown as THREE.EventDispatcher<{start:object}>;
+    orbit?.addEventListener('start',cancel);
+    return ()=>{orbit?.removeEventListener('start',cancel); cancel();};
+  },[controls]);
   // view offset centers the map in the free area between panels (ortho and perspective)
   useEffect(() => {
     const W = size.width, H = size.height;
@@ -357,7 +383,7 @@ function CameraRig({ view, look, far }: { view: View; look: LookDef; far: number
     camera.updateProjectionMatrix();
   }, [camera, size, insets]);
   const insetKey = `${insets.l}|${insets.r}|${insets.t}|${insets.b}|${size.width}|${size.height}`, lastInsets = useRef('');
-  useEffect(() => { if (lastInsets.current && keep.current) fit(); lastInsets.current = insetKey; }, [insetKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (lastInsets.current && keep.current && frame!=='') fit(); lastInsets.current = insetKey; }, [insetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // refit only on extent changes; folding keeps the expanded bounds, so the camera stays put
   const lastBounds = useRef('');
   useEffect(() => {
@@ -391,7 +417,8 @@ export function Scene({ view, nbrs, overlay }: { view: View; nbrs: Map<string, S
   const U: SharedUniforms = useMemo(sharedUniforms, []);
   const focus = useFocus(view, nbrs, info);
   const lettering: LetteringState = useMemo(() => ({ fade: new Float32Array(view.islands.length), height: new Float32Array(view.islands.length) }), [view]);
-  const c: Ctx = { view, tr, look, info, frame, U, focus, flow, lettering };
+  const obstacles = useMemo<Ctx["obstacles"]>(()=>[],[]);
+  const c: Ctx = { obstacles, view, tr, look, info, frame, U, focus, flow, lettering };
   const reg = useMemo<Registry>(() => new Map(), []);
   const b = view.bounds, far = Math.max(b.x1 - b.x0, b.z1 - b.z0) * 4 + 400;
   return (
@@ -408,7 +435,7 @@ export function Scene({ view, nbrs, overlay }: { view: View; nbrs: Map<string, S
           {look.lettering ? <Lettering c={c} /> : null}
           <Edges c={c} />
           <Plugs c={c} />
-          <Flow c={c} />
+          <Flow c={c} reduced={reduced} />
           <Nodes c={c} />
           <BundlePicker c={c} />
         </group>

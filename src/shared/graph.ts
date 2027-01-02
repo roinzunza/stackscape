@@ -1,3 +1,4 @@
+import { validSystem, type SystemData } from "./system.ts";
 // The architecture graph the scanner writes and the viewer reads. Every node and edge carries evidence (file + line).
 
 export type NodeKind =
@@ -19,6 +20,8 @@ export type EdgeKind = 'sync' | 'async' | 'data' | 'deploy';
 export interface Evidence {
   file: string;          // repo-relative path
   line?: number;         // 1-based
+  endLine?: number;
+  symbol?: string;
   snippet?: string;
   extractor: string;
 }
@@ -54,6 +57,7 @@ export interface ArchGroup {
 }
 
 export interface ArchGraph {
+  system?: SystemData;
   schema: 'stackscape/1' | 'archviz/1';
   repo: { name: string; url?: string; ref?: string };
   scannedAt: string;
@@ -80,7 +84,7 @@ export function isGraph(g: any): g is ArchGraph {
   const evidence = (e: any) => typeof e?.file === 'string' && typeof e.extractor === 'string';
   const item = (x: any) => typeof x?.id === 'string' && Array.isArray(x.evidence) && x.evidence.every(evidence);
   return (g?.schema === 'stackscape/1' || g?.schema === 'archviz/1') &&
-    typeof g.repo?.name === 'string' && typeof g.stats?.files === 'number' && typeof g.stats.ms === 'number' &&
+    (g.system === undefined || validSystem(g.system)) && typeof g.repo?.name === 'string' && typeof g.stats?.files === 'number' && typeof g.stats.ms === 'number' &&
     Array.isArray(g.groups) && g.groups.every((x: any) => typeof x?.id === 'string' && typeof x.label === 'string') &&
     Array.isArray(g.nodes) && g.nodes.every((n: any) => item(n) && typeof n.label === 'string' && Object.hasOwn(KIND_LABEL, n.kind)) &&
     Array.isArray(g.edges) && g.edges.every((e: any) => item(e) && typeof e.from === 'string' && typeof e.to === 'string' &&

@@ -41,8 +41,8 @@ function App({ graph }: { graph: ArchGraph }) {
   }, [view]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-      if (e.key === 'Escape') ui.set({ selected: null, path: null, traceFrom: null, traceMode: false, spot: null, history: [] });
+      if (['INPUT','SELECT'].includes((e.target as HTMLElement)?.tagName)) return;
+      if (e.key === 'Escape') ui.set({ tool:null, selected: null, path: null, traceFrom: null, traceMode: false, spot: null, history: [] });
       else if (e.key === 'f') ui.set(s => ({ fitTick: s.fitTick + 1 }));
       else if (e.key === 't') ui.set(s => ({ traceMode: !s.traceMode, traceFrom: null, path: null }));
       else if (e.key === '2' || e.key === '3') ui.set({ view: e.key === '2' ? '2d' : '3d' });
@@ -84,7 +84,8 @@ function Root() {
     try {
       const raw = document.getElementById('stackscape-data')?.textContent; const g = raw ? JSON.parse(raw) : null;
       if (!isGraph(g)) return null;
-      ui.set({ collapsed: defaultCollapsed(g, ui.get().groupBy) }); return g;
+      const options = JSON.parse(document.getElementById('stackscape-options')?.textContent ?? 'null');
+      ui.set({ explorer: !!options?.flows, collapsed: defaultCollapsed(g, ui.get().groupBy) }); return g;
     } catch { return null; }
   });
   const load = (g: ArchGraph) => { ui.set({ collapsed: defaultCollapsed(g, ui.get().groupBy) }); setGraph(g); };

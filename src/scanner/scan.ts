@@ -1,3 +1,4 @@
+import { Discovery, type DiscoveryCache } from './execution.ts';
 // Orchestrates a scan: walk -> discover units -> extractors -> source signals -> resolve -> graph.
 import path from 'node:path';
 import type { ArchGraph } from '../shared/graph.ts';
@@ -10,7 +11,7 @@ import { cdk, cloudformation, pulumi, terraform } from './extractors/iac.ts';
 import { discoverUnits, emitUnits, scanSources, type Ctx } from './units.ts';
 import { resolve } from './resolve.ts';
 
-export async function scan(root: string, opts: { name?: string; url?: string; ref?: string } = {}): Promise<{ graph: ArchGraph; fs: RepoFS }> {
+export async function scan(root: string, opts: { cache?: DiscoveryCache; name?: string; url?: string; ref?: string } = {}): Promise<{ graph: ArchGraph; fs: RepoFS }> {
   const t0 = performance.now();
   const fs = await new RepoFS(path.resolve(root)).walk();
   const b = new GraphBuilder();
@@ -32,8 +33,11 @@ export async function scan(root: string, opts: { name?: string; url?: string; re
   await schemas(ctx);
   await ci(ctx);
   emitUnits(ctx);
-  await scanSources(ctx);
+  const discovery = new Discovery(opts.cache);
+  await scanSources(ctx, discovery.scan.bind(discovery));
   resolve(ctx);
   const graph = b.finalize({ name: ctx.repoName, url: opts.url, ref: opts.ref }, { files: fs.files.length, ms: Math.round(performance.now() - t0) });
+  discovery.finish(graph);
+  graph.stats.ms = Math.round(performance.now() - t0);
   return { graph, fs };
 }

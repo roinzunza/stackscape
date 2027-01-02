@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { ArchEdge, ArchGraph, ArchNode, Evidence } from '../../shared/graph.ts';
+import { SystemGraph, systemData } from '../../shared/system.ts';
 import { KIND_LABEL } from '../../shared/graph.ts';
 import { confidence, findings, flowColumns, summary, type Finding } from '../model/findings.ts';
 import { Glyph } from './glyphs.tsx';
@@ -103,12 +104,14 @@ function ComponentState({ graph, view, m, n }: { graph: ArchGraph; view: View; m
       <div className="kv badges"><span className="chip k"><KindDot kind={n.kind} size={9} />{KIND_LABEL[n.kind]}</span>
         {g && <button className="chip plat" style={{ background: tabOf(g), borderColor: tabOf(g) }} onClick={() => selectGroupId(g.id)}>{g.label}</button>}</div>
       <h1>{n.label}</h1>
+      {graph.system?.nodes.some(v=>v.owner===n.id)&&<button className="link" onClick={()=>ui.set(s=>({tool:'service',serviceId:n.id,focusTick:s.focusTick+1}))}>Explore inside →</button>}
       <p className="lede">{[n.tech ?? (n.kind === 'external' ? 'External service' : KIND_LABEL[n.kind]), n.platform && n.platform !== g?.label ? n.platform : null].filter(Boolean).join(' · ')}
         {n.dir && n.dir !== '.' && <> · <code>{n.dir}/</code></>}</p>
     </div>
     <div className="stats"><div><b>{out.length}</b><span>calls out</span></div><div><b>{inn.length}</b><span>called by</span></div><div><b>{hooks}</b><span>webhooks in</span></div></div>
     {deps.length > 0 && <section><h2>Depends on</h2><Deps rows={deps} graph={graph} view={view} kindColor={k => look.colors.edges[k]} /></section>}
     {users.length > 0 && <section><h2>Used by</h2><Deps rows={users} graph={graph} view={view} kindColor={k => look.colors.edges[k]} /></section>}
+    <Impact graph={graph} id={n.id} />
     <section><h2>Why it's on the map</h2><EvidenceList graph={graph} ev={n.evidence} tokens={tokensFor(n)} /></section>
     <Actions graph={graph} id={n.id} trace={() => ui.set({ traceMode: true, traceFrom: shown, path: null, selected: shown })} />
   </>;
@@ -197,7 +200,7 @@ function highlight(text: string, tokens: string[]) {
   const re = new RegExp(`([A-Za-z0-9_]*(?:${tokens.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})[A-Za-z0-9_]*)`, 'gi');
   return text.split(re).map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p));
 }
-function EvidenceList({ graph, ev, tokens = [] }: { graph: ArchGraph; ev: (Evidence & { who?: string })[]; tokens?: string[] }) {
+export function EvidenceList({ graph, ev, tokens = [] }: { graph: ArchGraph; ev: (Evidence & { who?: string })[]; tokens?: string[] }) {
   const [all, setAll] = useState(false);
   if (!ev.length) return <p className="muted small">No direct evidence recorded.</p>;
   const shown = all ? ev : ev.slice(0, 3);
@@ -225,4 +228,16 @@ function CopyLink({ id }: { id: string }) {
     setDone(true); setTimeout(() => setDone(false), 1400);
   };
   return <button onClick={copy}><Icon d={I.link} size={14} />{done ? 'Copied' : 'Copy link'}</button>;
+}
+
+function Impact({graph,id}:{graph:ArchGraph;id:string}) {
+  const [open,set] = useState(false);
+  const g = useMemo(()=>open ? new SystemGraph(systemData({...graph,system:undefined,edges:graph.edges.filter(e=>e.kind!=='deploy')})) : null,[open,graph]);
+  return <details onToggle={e=>set(e.currentTarget.open)}><summary className="link">Dependency impact</summary>
+    {g && [true,false].map(reverse=>{
+      const result = g.walk(id,{reverse});
+      return <p key={String(reverse)}><b>{reverse?'Potential blast radius':'Downstream dependencies'} · {result.nodes.length-1}{result.limited?' +':''}</b>
+        {result.cycle && ' · reachable cycle'}<br/>{result.nodes.slice(1).map(n=>n.label).join(', ')}</p>;
+    })}
+  </details>;
 }

@@ -25,6 +25,7 @@ export function KindDot({ kind, size = 10 }: { kind: NodeKind; size?: number }) 
 }
 
 export function evidenceUrl(g: ArchGraph, e: Evidence) {
+  if (e.file.split('/').some(p => !p || p==='.' || p==='..') || e.file.includes('\\') || ['.','..'].includes(g.repo.ref ?? '')) return;
   if (!g.repo.url || !repositoryUrl(g.repo.url)) return undefined;
   const base = g.repo.url.replace(/\.git$/, '').replace(/\/$/, '');
   return `${base}/blob/${encodeURIComponent(g.repo.ref ?? 'HEAD')}/${e.file.split('/').map(encodeURIComponent).join('/')}${e.line ? `#L${e.line}` : ''}`;

@@ -9,13 +9,14 @@ import { resolve } from 'node:path';
 /** Dev only: serves /graph.json from STACKSCAPE_REPO (scans a folder or reads a .json); loading the scanner via Vite makes edits re-scan on reload. */
 function devGraph(): Plugin {
   const scanner = resolve('src/scanner');
+  let cache: import('./src/scanner/execution.ts').DiscoveryCache | undefined;
   return {
     name: 'stackscape-dev-graph',
     apply: 'serve',
     configureServer(server: ViteDevServer) {
       server.watcher.add(scanner);
       server.watcher.on('change', file => {
-        if (file.startsWith(scanner)) server.ws.send({ type: 'full-reload' });
+        if (file.startsWith(scanner)) { cache = undefined; server.ws.send({ type: 'full-reload' }); }
       });
       server.middlewares.use('/graph.json', async (_req, res) => {
         const target = resolve(process.env.STACKSCAPE_REPO ?? '.');
@@ -24,12 +25,14 @@ function devGraph(): Plugin {
           if (statSync(target).isFile()) json = readFileSync(target, 'utf8');
           else {
             const { scan } = await server.ssrLoadModule(resolve(scanner, 'scan.ts'));
+            const { DiscoveryCache } = await server.ssrLoadModule(resolve(scanner, 'execution.ts'));
+            cache ??= new DiscoveryCache();
             const t0 = Date.now();
             // git remote + branch like the CLI, so evidence links work in dev too
             const git = (...a: string[]) => { try { return execFileSync('git', ['-C', target, ...a], { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return ''; } };
             const remote = git('remote', 'get-url', 'origin'), m = remote.match(/^(?:git@|ssh:\/\/git@)([^:/]+)[:/](.+?)(?:\.git)?$/) ?? remote.match(/^https?:\/\/(?:[^@/]+@)?([^/]+)\/(.+?)(?:\.git)?$/);
             const ref = git('rev-parse', '--abbrev-ref', 'HEAD');
-            const { graph } = await scan(target, { name: process.env.STACKSCAPE_NAME, url: m && /github|gitlab|bitbucket/.test(m[1]) ? `https://${m[1]}/${m[2]}` : undefined, ref: ref && ref !== 'HEAD' ? ref : undefined });
+            const { graph } = await scan(target, { cache, name: process.env.STACKSCAPE_NAME, url: m && /github|gitlab|bitbucket/.test(m[1]) ? `https://${m[1]}/${m[2]}` : undefined, ref: ref && ref !== 'HEAD' ? ref : undefined });
             server.config.logger.info(`  scanned ${target}: ${graph.nodes.length} components, ${graph.edges.length} connections (${Date.now() - t0} ms)`, { timestamp: true });
             json = JSON.stringify(graph);
           }
